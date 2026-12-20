@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!--
+  PRAMUKH CUP 2026 ADMIN - read README.md in this repository first.
+  The organisers' match day page, at its own address, apart from the public
+  site. It loads the public site's stylesheet, data and scripts from
+  /pramukh-cup-2026/ (the same host on GitHub Pages), signs in with the PIN
+  and saves to the Firebase database the site listens to (js/desk.js). The
+  page itself is drawn by js/admin.js.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Pramukh Cup Admin</title>
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="icon" href="/pramukh-cup-2026/favicon.ico">
+    <link rel="preload" href="/pramukh-cup-2026/fonts/libre-franklin-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/pramukh-cup-2026/fonts/zilla-slab-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/pramukh-cup-2026/css/site.css">
+    <link rel="stylesheet" href="css/admin.css">
+  </head>
+
+  <body class="admin-site">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <!-- ===================== Top bar ===================== -->
+    <header class="site-header">
+      <div class="site-header__inner">
+        <span class="brand">
+          <img src="/pramukh-cup-2026/img/logo.png" alt="" width="819" height="779">
+          <span class="brand__name">Pramukh Cup</span>
+          <span class="brand__tag">Admin</span>
+        </span>
+      </div>
+    </header>
+
+    <div class="admin-layout">
+      <!-- ===================== The admin page (drawn by js/admin.js) ===================== -->
+      <main id="main" tabindex="-1">
+        <noscript><p class="notice">This page needs JavaScript switched on.</p></noscript>
+      </main>
+
+      <!-- ===================== What visitors see =====================
+           The public site in a frame, live like everyone else's copy
+           (js/desk.js): a sheet from the bottom on phones, a column on wide
+           screens. Shown once the PIN is in. -->
+      <aside class="preview" id="preview" aria-labelledby="preview-title">
+        <button type="button" class="preview__handle" id="preview-toggle" aria-expanded="false" aria-controls="preview-body">
+          <span class="admin-sync__dot preview__dot" id="preview-dot" aria-hidden="true"></span>
+          <span class="preview__title" id="preview-title">What visitors see</span>
+          <svg class="preview__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14.5 6-6 6 6"></path></svg>
+        </button>
+        <div class="preview__body" id="preview-body">
+          <div class="preview__site" id="site"></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- The public site's content, helpers and live data (from the site
+         itself, so both always agree), then this page's sign-in and saving,
+         the page, and the start. -->
+    <script src="/pramukh-cup-2026/data/tournament.js"></script>
+    <script src="/pramukh-cup-2026/js/core.js"></script>
+    <script src="/pramukh-cup-2026/js/live.js"></script>
+    <script src="/pramukh-cup-2026/js/standings.js"></script>
+    <script src="js/desk.js"></script>
+    <script src="js/admin.js"></script>
+    <script src="js/main.js"></script>
+  </body>
+</html>

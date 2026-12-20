@@ -1,0 +1,929 @@
+/* ==========================================================================
+   admin.js - the admin page, for the organisers on match day (owner's
+   request, Dec 2026). It has its own address, apart from the public site,
+   so visitors never see a link to it.
+
+   A 6-digit PIN opens it. The PIN is the password of the admin login in
+   the organisers' Firebase project, so Google checks it (js/desk.js); it is
+   not in this code. To change it, change that login's password in the
+   Firebase console (README.md).
+
+   Saving goes through js/desk.js, straight to the database the public site
+   listens to (Cup.live has the same calls it had on the site).
+
+   What it does:
+   - "Now": the match being played and the next one, with one button that
+     ends the live match (Past) and starts the next (Live). Undo for a few
+     seconds after.
+   - Every schedule entry as a card, in order: tap it to open. Status
+     buttons (Upcoming / Live / Past) save at once; scores, result, the
+     CricHeroes link (and for the final, its two teams) save with "Save".
+     "Reset" removes what was saved, so data/tournament.js shows again.
+   - Heroes: the Orange Cap and Purple Cap leaders, picked from the squads.
+   Everything saved shows for every visitor within seconds. Only what
+   differs from data/tournament.js is saved.
+   ========================================================================== */
+(function () {
+  "use strict";
+
+  var Cup = window.Cup;
+  if (!Cup || !Cup.data) return;
+  var esc = Cup.esc;
+
+  var FIELDS = ["score1", "score2", "result", "cricheroes", "team1", "team2"];
+
+  var tries = 0;
+  var waitUntil = 0;
+  var expanded = null; // { index: true } - which cards are open, kept between visits
+  var filter = "all";
+  var view = null; // the mounted page
+
+  var ICON = {
+    lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2"></rect><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5M12 14.5v2"></path></svg>',
+    chev: '<svg class="acard__chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"></path></svg>',
+    play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"></path></svg>',
+    x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>',
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>',
+  };
+
+  /* ------------------------------ the PIN ------------------------------ */
+
+  /* Signed in to the database (js/desk.js) for as long as this tab is open. */
+  function isUnlocked() {
+    return Cup.live.signedIn();
+  }
+
+  function gate(root) {
+    root.innerHTML =
+      '<div class="page-head"><h1>Admin</h1></div>' +
+      '<section class="admin-gate" aria-labelledby="gate-title">' +
+        '<span class="admin-gate__lock">' + ICON.lock + "</span>" +
+        '<h2 class="admin-gate__title" id="gate-title">Organisers only</h2>' +
+        '<p class="admin-gate__text">Enter the 6-digit PIN to update matches as the day goes on.</p>' +
+        '<form class="pin" id="pin-form" novalidate>' +
+          '<label class="visually-hidden" for="pin-input">PIN</label>' +
+          '<div class="pin__box">' +
+            '<span class="pin__cells" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></span>' +
+            '<input class="pin__input" id="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go">' +
+          "</div>" +
+          '<p class="pin__error" id="pin-error" role="alert"></p>' +
+          '<button type="submit" class="button button--primary pin__go">Unlock</button>' +
+        "</form>" +
+      "</section>";
+
+    var form = root.querySelector("#pin-form");
+    var input = root.querySelector("#pin-input");
+    var cells = Array.prototype.slice.call(root.querySelectorAll(".pin__cells > span"));
+    var error = root.querySelector("#pin-error");
+    var box = root.querySelector(".pin__box");
+    var busy = false;
+    var timer = 0;
+
+    function paint() {
+      var n = input.value.length;
+      cells.forEach(function (cell, i) {
+        cell.classList.toggle("is-filled", i < n);
+        cell.classList.toggle("is-here", i === Math.min(n, 5) && document.activeElement === input);
+      });
+    }
+
+    function waiting() {
+      var left = Math.ceil((waitUntil - Date.now()) / 1000);
+      if (left <= 0) {
+        input.disabled = false;
+        error.textContent = "";
+        clearInterval(timer);
+        return false;
+      }
+      input.disabled = true;
+      error.textContent = "Too many tries. Try again in " + left + " s.";
+      return true;
+    }
+
+    function check() {
+      if (busy || waiting()) return;
+      var pin = input.value;
+      if (pin.length < 6) {
+        error.textContent = "The PIN has 6 digits.";
+        return;
+      }
+      busy = true;
+      form.classList.add("is-busy");
+      Cup.live.signIn(pin).then(function () {
+        busy = false;
+        form.classList.remove("is-busy");
+        tries = 0;
+        box.classList.add("is-ok");
+        setTimeout(function () { if (root.contains(form)) Cup.pages.admin.render(root); }, 260);
+      }, function (problem) {
+        busy = false;
+        form.classList.remove("is-busy");
+        if (problem.code !== "wrong") {
+          // Not a wrong PIN: no connection, Google asking for a wait, or the
+          // database not set up. Keep the digits so a retry is one tap.
+          error.textContent = problem.message;
+          return;
+        }
+        tries++;
+        input.value = "";
+        paint();
+        box.classList.remove("is-wrong");
+        void box.offsetWidth; // restart the shake
+        box.classList.add("is-wrong");
+        if (tries >= 5) {
+          tries = 0;
+          waitUntil = Date.now() + 30000;
+          waiting();
+          timer = setInterval(function () { if (!root.contains(form) || !waiting()) clearInterval(timer); else waiting(); }, 1000);
+        } else {
+          error.textContent = "That PIN isn\u2019t right." + (tries >= 3 ? " " + (5 - tries) + " more " + (5 - tries === 1 ? "try" : "tries") + " before a short wait." : "");
+        }
+      });
+    }
+
+    input.addEventListener("input", function () {
+      input.value = input.value.replace(/\D/g, "").slice(0, 6);
+      if (error.textContent && !waiting()) error.textContent = "";
+      paint();
+      if (input.value.length === 6) check();
+    });
+    input.addEventListener("focus", paint);
+    input.addEventListener("blur", paint);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      check();
+    });
+    if (waiting()) timer = setInterval(function () { if (!root.contains(form) || !waiting()) clearInterval(timer); }, 1000);
+    paint();
+    if (window.matchMedia && matchMedia("(min-width: 768px)").matches) input.focus();
+  }
+
+  /* ------------------------------ helpers ------------------------------ */
+
+  function has(value) {
+    return value != null && String(value).trim() !== "";
+  }
+
+  function schedule() {
+    return Cup.data.schedule || [];
+  }
+
+  function stateOf(entry) {
+    return Cup.fixtures ? Cup.fixtures.status(entry) : "upcoming";
+  }
+
+  function isEvent(entry) {
+    return !!entry && entry.type === "event";
+  }
+
+  function isOpenTeams(index) {
+    var base = Cup.live.base(index) || {};
+    return !isEvent(base) && (!Cup.findTeam(base.team1) || !Cup.findTeam(base.team2));
+  }
+
+  function label(entry) {
+    if (isEvent(entry)) return entry.title || "Event";
+    return entry.series || "Match";
+  }
+
+  function needsResult(entry) {
+    return !isEvent(entry) && stateOf(entry) === "past" && !has(entry.result);
+  }
+
+  var WORD = { upcoming: "Upcoming", live: "Live", past: "Past" };
+
+  /* What differs from data/tournament.js, given the values wanted now. */
+  function diff(index, wanted) {
+    var base = Cup.live.base(index) || {};
+    var body = {};
+    var baseStatus = WORD[stateOf(base)];
+    if (wanted.status && wanted.status !== baseStatus) body.status = wanted.status;
+    if (!isEvent(base)) {
+      FIELDS.forEach(function (f) {
+        if ((f === "team1" || f === "team2") && !isOpenTeams(index)) return;
+        var value = wanted[f] == null ? "" : String(wanted[f]).trim();
+        if (value !== String(base[f] == null ? "" : base[f]).trim()) body[f] = value;
+      });
+    }
+    return body;
+  }
+
+  /* Save "wanted" for one entry: only the differences, or nothing at all. */
+  function store(index, wanted) {
+    var body = diff(index, wanted);
+    if (!Object.keys(body).length) {
+      return Cup.live.saved(index) ? Cup.live.resetMatch(index) : Promise.resolve();
+    }
+    return Cup.live.saveMatch(index, body);
+  }
+
+  function current(index) {
+    var entry = schedule()[index] || {};
+    var out = { status: WORD[stateOf(entry)] };
+    FIELDS.forEach(function (f) { out[f] = entry[f] == null ? "" : entry[f]; });
+    return out;
+  }
+
+  function canWrite() {
+    var info = Cup.live.info();
+    return Cup.live.ready() && info.canSave !== false;
+  }
+
+  /* ------------------------------ the page ------------------------------ */
+
+  function syncText() {
+    var info = Cup.live.info();
+    if (info.reason) return { tone: "off", text: info.reason };
+    if (info.state === "connecting" || info.state === "off") return { tone: "wait", text: "Connecting to the database\u2026" };
+    if (info.state === "slow") return { tone: "wait", text: "Still connecting. Check the internet connection." };
+    if (info.state === "error") return { tone: "off", text: "Connection lost. Reload the page to reconnect." };
+    if (!Cup.live.ready()) return { tone: "off", text: "Signed out. Lock the page and enter the PIN again." };
+    return { tone: "on", text: "Live: changes show for everyone within seconds." };
+  }
+
+  function teamOptions(selected, placeholder) {
+    var teams = Cup.data.teams || [];
+    var byGroup = {};
+    teams.forEach(function (t) { (byGroup[t.group || ""] = byGroup[t.group || ""] || []).push(t); });
+    return (
+      '<option value="' + esc(placeholder) + '"' + (selected === placeholder ? " selected" : "") + ">" + esc(placeholder) + " (not known yet)</option>" +
+      Object.keys(byGroup).sort().map(function (g) {
+        return '<optgroup label="' + esc(g ? "Group " + g : "Teams") + '">' +
+          byGroup[g].map(function (t) {
+            return '<option value="' + esc(t.teamName) + '"' + (selected === t.teamName ? " selected" : "") + ">" + esc(t.teamName) + "</option>";
+          }).join("") +
+        "</optgroup>";
+      }).join("")
+    );
+  }
+
+  function summaryHTML(index) {
+    var entry = schedule()[index];
+    var state = stateOf(entry);
+    var bits = [];
+    if (!isEvent(entry)) {
+      if (has(entry.score1) || has(entry.score2)) bits.push((entry.score1 || "\u2013") + "  v  " + (entry.score2 || "\u2013"));
+      if (has(entry.result)) bits.push(entry.result);
+    }
+    var tag = isEvent(entry) ? "" : [entry.group ? "Group " + entry.group : "", /final/i.test(entry.series || "") ? "Final" : ""].filter(has).join(" \u00b7 ");
+    return (
+      '<span class="acard__when">' + esc(Cup.isTBA(entry.matchTime) ? "TBA" : entry.matchTime) + "</span>" +
+      '<span class="acard__what">' +
+        '<span class="acard__label">' + esc(label(entry)) + (tag && !/final/i.test(label(entry)) ? " \u00b7 " + esc(tag) : "") + "</span>" +
+        (isEvent(entry)
+          ? ""
+          : '<span class="acard__teams">' + esc(entry.team1) + ' <span class="acard__v">v</span> ' + esc(entry.team2) + "</span>") +
+        (bits.length ? '<span class="acard__line">' + esc(bits.join(" \u00b7 ")) + "</span>" : "") +
+      "</span>" +
+      '<span class="acard__flags">' +
+        '<span class="apill apill--' + state + '">' + (state === "live" ? '<span class="live-dot" aria-hidden="true"></span>' : "") + WORD[state] + "</span>" +
+        (needsResult(entry) ? '<span class="apill apill--todo">Add result</span>' : "") +
+      "</span>" +
+      ICON.chev
+    );
+  }
+
+  function cardHTML(index) {
+    var entry = schedule()[index];
+    var base = Cup.live.base(index) || {};
+    var event = isEvent(entry);
+    var open = !!expanded[index];
+    var id = "acard-" + index;
+
+    var seg =
+      '<div class="aseg" role="group" aria-label="Status">' +
+        ["Upcoming", "Live", "Past"].map(function (s) {
+          return '<button type="button" data-status="' + s + '" aria-pressed="false">' + s + "</button>";
+        }).join("") +
+      "</div>";
+
+    var teams = "";
+    if (!event && isOpenTeams(index)) {
+      teams =
+        '<div class="afields afields--teams">' +
+          '<label class="afield"><span class="afield__label">Team 1</span><select data-f="team1">' + teamOptions(entry.team1, base.team1) + "</select></label>" +
+          '<label class="afield"><span class="afield__label">Team 2</span><select data-f="team2">' + teamOptions(entry.team2, base.team2) + "</select></label>" +
+          (base.group ? "" : '<button type="button" class="button button--small" data-leaders>Use the two group leaders</button>') +
+        "</div>";
+    }
+
+    var fields = event ? "" :
+      '<div class="afields">' +
+        '<label class="afield"><span class="afield__label" data-name="1">' + esc(entry.team1) + "</span>" +
+          '<input data-f="score1" type="text" autocomplete="off" placeholder="98/4 (10)" maxlength="40"></label>' +
+        '<label class="afield"><span class="afield__label" data-name="2">' + esc(entry.team2) + "</span>" +
+          '<input data-f="score2" type="text" autocomplete="off" placeholder="86/7 (10)" maxlength="40"></label>' +
+        '<p class="afield__hint afields__wide">Runs/wickets (overs). Bowled out: 64/10 (9.1).</p>' +
+        '<label class="afield afields__wide"><span class="afield__label">Result</span>' +
+          '<input data-f="result" type="text" autocomplete="off" placeholder="' + esc(entry.team1) + ' won by 12 runs" maxlength="140"></label>' +
+        '<div class="aquick afields__wide" role="group" aria-label="Fill in the result">' +
+          '<button type="button" class="chip" data-quick="1">' + esc(entry.team1) + " won</button>" +
+          '<button type="button" class="chip" data-quick="2">' + esc(entry.team2) + " won</button>" +
+          '<button type="button" class="chip" data-quick="tie">Tied</button>' +
+          '<button type="button" class="chip" data-quick="nr">No result</button>' +
+        "</div>" +
+        '<label class="afield afields__wide"><span class="afield__label">CricHeroes link</span>' +
+          '<input data-f="cricheroes" type="url" inputmode="url" autocomplete="off" placeholder="https://cricheroes.com/scorecard/\u2026" maxlength="400">' +
+          '<small class="afield__hint" data-hint></small></label>' +
+      "</div>";
+
+    return (
+      '<li class="acard" id="' + id + '" data-i="' + index + '">' +
+        '<button type="button" class="acard__top" aria-expanded="' + open + '" aria-controls="' + id + '-body">' + summaryHTML(index) + "</button>" +
+        '<div class="acard__body" id="' + id + '-body"' + (open ? "" : " hidden") + ">" +
+          seg + teams + fields +
+          '<div class="acard__actions">' +
+            (event ? "" : '<button type="button" class="button button--primary" data-save disabled>Save</button>') +
+            '<span class="acard__msg" role="status"></span>' +
+            '<button type="button" class="text-button" data-reset>Reset</button>' +
+          "</div>" +
+        "</div>" +
+      "</li>"
+    );
+  }
+
+  function nowHTML() {
+    var list = schedule();
+    var live = [];
+    var next = -1;
+    list.forEach(function (entry, i) {
+      var s = stateOf(entry);
+      if (s === "live") live.push(i);
+      else if (s === "upcoming" && next === -1) next = i;
+    });
+    var liveNames = live.map(function (i) { return label(list[i]); });
+    var title;
+    var action;
+    if (live.length && next !== -1) action = "End " + liveNames.join(" & ") + " \u00b7 Start " + label(list[next]);
+    else if (live.length) action = "End " + liveNames.join(" & ");
+    else if (next !== -1) action = "Start " + label(list[next]);
+
+    function who(i) {
+      var e = list[i];
+      return isEvent(e) ? esc(label(e)) : esc(label(e)) + ': <span class="admin-now__teams">' + esc(e.team1) + " v " + esc(e.team2) + "</span>";
+    }
+
+    if (live.length) title = live.map(who).join("<br>");
+    else if (next !== -1) title = "Nothing live yet";
+    else title = "Every match is done";
+
+    return (
+      '<p class="admin-now__eyebrow">' + (live.length ? '<span class="live-dot" aria-hidden="true"></span>Live now' : "Now") + "</p>" +
+      '<p class="admin-now__title">' + title + "</p>" +
+      (next !== -1 ? '<p class="admin-now__next"><span>Up next</span> ' + who(next) + " \u00b7 " + esc(list[next].matchTime || "") + "</p>" : "") +
+      (action
+        ? '<button type="button" class="admin-now__go" data-advance>' + ICON.play + "<span>" + esc(action) + "</span></button>"
+        : "") +
+      (live.length ? '<p class="admin-now__tip">Add the score and result below when you have a minute.</p>' : "")
+    );
+  }
+
+  /* ------------------------------ heroes editor ------------------------------ */
+
+  var CAP = {
+    orange: { title: "Orange Cap", sub: "Most runs", main: "runs", cols: [["runs", "Runs", "number"], ["balls", "Balls", "number"], ["matches", "Mat", "number"]] },
+    purple: { title: "Purple Cap", sub: "Most wickets", main: "wickets", cols: [["wickets", "Wkts", "number"], ["overs", "Overs", "text"], ["runs", "Runs", "number"], ["matches", "Mat", "number"]] },
+  };
+
+  var playerOptionsCache = "";
+  function playerOptions() {
+    if (playerOptionsCache) return playerOptionsCache;
+    playerOptionsCache =
+      '<option value="">Choose a player</option>' +
+      (Cup.data.teams || []).map(function (team) {
+        return '<optgroup label="' + esc(team.teamName) + '">' +
+          Cup.players(team).map(function (p) {
+            return '<option value="' + esc(team.teamName + "|" + p.name) + '">' + esc(p.name) + "</option>";
+          }).join("") +
+        "</optgroup>";
+      }).join("");
+    return playerOptionsCache;
+  }
+
+  function heroRowHTML(kind, row) {
+    row = row || {};
+    var value = has(row.player) ? row.team + "|" + row.player : "";
+    var known = !value || (Cup.findTeam(row.team) && Cup.players(Cup.findTeam(row.team)).some(function (p) { return p.name === row.player; }));
+    return (
+      '<li class="hrow">' +
+        '<label class="afield hrow__who"><span class="afield__label">Player</span>' +
+          '<select data-h="who">' +
+            (known ? "" : '<option value="' + esc(value) + '">' + esc(row.player + (row.team ? " (" + row.team + ")" : "")) + "</option>") +
+            playerOptions().replace('value="' + esc(value) + '"', 'value="' + esc(value) + '" selected') +
+          "</select></label>" +
+        CAP[kind].cols.map(function (c) {
+          return '<label class="afield hrow__num"><span class="afield__label">' + c[1] + "</span>" +
+            '<input data-h="' + c[0] + '" type="text" inputmode="' + (c[2] === "number" ? "numeric" : "decimal") + '" autocomplete="off" maxlength="6" value="' + esc(row[c[0]] == null ? "" : row[c[0]]) + '"></label>';
+        }).join("") +
+        '<button type="button" class="icon-button hrow__x" data-remove aria-label="Remove this player">' + ICON.x + "</button>" +
+      "</li>"
+    );
+  }
+
+  function heroHTML(kind) {
+    var cap = CAP[kind];
+    var rows = (Cup.data.caps || {})[kind] || [];
+    return (
+      '<section class="aheroes aheroes--' + kind + '" data-kind="' + kind + '">' +
+        '<div class="aheroes__head"><h3>' + cap.title + "</h3><span>" + cap.sub + "</span></div>" +
+        '<ol class="hrows">' + (rows.length ? rows : [{}]).map(function (r) { return heroRowHTML(kind, r); }).join("") + "</ol>" +
+        '<button type="button" class="text-button aheroes__add" data-add>' + ICON.plus + "Add a player</button>" +
+        '<div class="acard__actions">' +
+          '<button type="button" class="button button--primary" data-hsave disabled>Save ' + cap.title + "</button>" +
+          '<span class="acard__msg" role="status"></span>' +
+          '<button type="button" class="text-button" data-hreset>Reset</button>' +
+        "</div>" +
+      "</section>"
+    );
+  }
+
+  function readHeroes(section, kind) {
+    var rows = [];
+    var problem = "";
+    section.querySelectorAll(".hrow").forEach(function (li) {
+      var who = li.querySelector('[data-h="who"]').value;
+      if (!who) return;
+      var parts = who.split("|");
+      var row = { team: parts[0], player: parts.slice(1).join("|") };
+      CAP[kind].cols.forEach(function (c) {
+        var raw = li.querySelector('[data-h="' + c[0] + '"]').value.trim();
+        if (c[0] === "overs") {
+          if (raw && !/^\d{1,2}(\.[0-5])?$/.test(raw)) problem = "Write overs like 7.4 (the part after the point is balls, 0 to 5).";
+          row.overs = raw;
+        } else {
+          if (raw && !/^\d{1,4}$/.test(raw)) problem = "Use whole numbers for " + c[1].toLowerCase() + ".";
+          row[c[0]] = raw === "" ? "" : Number(raw);
+        }
+      });
+      if (row[CAP[kind].main] === "" ) problem = problem || "Each player needs their " + (kind === "orange" ? "runs" : "wickets") + ".";
+      rows.push(row);
+    });
+    return { rows: rows, problem: problem };
+  }
+
+  /* ------------------------------ mounting ------------------------------ */
+
+  function mount(root) {
+    if (!expanded) {
+      expanded = {};
+      schedule().forEach(function (entry, i) {
+        var s = stateOf(entry);
+        if (s === "live" || needsResult(entry)) expanded[i] = true;
+      });
+    }
+
+    var counts = { all: 0, live: 0, upcoming: 0, past: 0 };
+    root.innerHTML =
+      '<div class="page-head"><h1>Admin</h1></div>' +
+      '<div class="admin-bar">' +
+        '<p class="admin-sync" id="admin-sync"><span class="admin-sync__dot" aria-hidden="true"></span><span class="admin-sync__text"></span></p>' +
+        '<button type="button" class="button button--small admin-lock" id="admin-lock">' + ICON.lock + "Lock</button>" +
+      "</div>" +
+      '<section class="admin-now" id="admin-now" aria-label="Now"></section>' +
+      '<div class="admin-head"><h2>Matches</h2></div>' +
+      '<div class="chips admin-filter" role="group" aria-label="Show">' +
+        [["all", "All"], ["live", "Live"], ["upcoming", "Upcoming"], ["past", "Past"]].map(function (f) {
+          return '<button type="button" class="chip" data-filter="' + f[0] + '" aria-pressed="' + (filter === f[0]) + '">' + f[1] + '<span class="admin-filter__n"></span></button>';
+        }).join("") +
+      "</div>" +
+      '<ol class="admin-list" id="admin-list">' + schedule().map(function (e, i) { return cardHTML(i); }).join("") + "</ol>" +
+      '<p class="panel empty admin-none" id="admin-none" hidden>Nothing here right now.</p>' +
+      '<div class="admin-head"><h2>Heroes</h2></div>' +
+      '<div class="admin-heroes">' + heroHTML("orange") + heroHTML("purple") + "</div>" +
+      '<details class="admin-help">' +
+        "<summary>How saving works</summary>" +
+        "<div>" +
+          "<p>This page has its own address, and nothing on the public site links to it. Each change is saved to the database the site listens to.</p>" +
+          "<p>Changes show for everyone viewing the site within a few seconds: \u201cWhat visitors see\u201d is the real site.</p>" +
+          "<p>Only the admin login can save: the PIN is its password, and the database checks it.</p>" +
+          "<p>Reset takes a match (or a cap) back to what data/tournament.js says.</p>" +
+        "</div>" +
+      "</details>" +
+      '<p class="out-toast admin-toast" id="admin-toast" role="status" aria-live="polite">' +
+        '<span class="admin-toast__text"></span>' +
+        '<button type="button" class="admin-toast__undo" hidden>Undo</button>' +
+      "</p>";
+
+    var list = root.querySelector("#admin-list");
+    var now = root.querySelector("#admin-now");
+    var sync = root.querySelector("#admin-sync");
+    var toast = root.querySelector("#admin-toast");
+    var undoButton = toast.querySelector(".admin-toast__undo");
+    var toastTimer = 0;
+    var undoWork = null;
+    var dirty = {}; // index -> true while a card has unsaved edits
+    var heroDirty = {};
+
+    function card(index) {
+      return list.querySelector('.acard[data-i="' + index + '"]');
+    }
+
+    function say(text, undo) {
+      toast.querySelector(".admin-toast__text").textContent = text;
+      undoWork = undo || null;
+      undoButton.hidden = !undo;
+      toast.classList.add("is-on");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        toast.classList.remove("is-on");
+        undoWork = null;
+      }, undo ? 7000 : 3200);
+    }
+
+    undoButton.addEventListener("click", function () {
+      var work = undoWork;
+      undoWork = null;
+      toast.classList.remove("is-on");
+      if (work) work();
+    });
+
+    function message(el, text, bad) {
+      var box = el.querySelector(".acard__msg");
+      if (!box) return;
+      box.textContent = text;
+      box.classList.toggle("is-bad", !!bad);
+      if (!bad && text) {
+        clearTimeout(box._t);
+        box._t = setTimeout(function () { box.textContent = ""; }, 2400);
+      }
+    }
+
+    /* Fill one card from the data, leaving alone anything being edited. */
+    function sync1(index) {
+      var el = card(index);
+      if (!el) return;
+      var entry = schedule()[index];
+      var state = stateOf(entry);
+      el.className = "acard acard--" + state + (isEvent(entry) ? " acard--event" : "") + (needsResult(entry) ? " needs-result" : "") + (expanded[index] ? " is-open" : "");
+      var top = el.querySelector(".acard__top");
+      top.innerHTML = summaryHTML(index);
+      top.setAttribute("aria-expanded", String(!!expanded[index]));
+      el.querySelector(".acard__body").hidden = !expanded[index];
+      el.querySelectorAll("[data-status]").forEach(function (b) {
+        b.setAttribute("aria-pressed", String(b.getAttribute("data-status") === WORD[state]));
+      });
+      var reset = el.querySelector("[data-reset]");
+      if (reset) reset.hidden = !Cup.live.saved(index);
+      var busy = el.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+      if (!dirty[index] && !busy) {
+        el.querySelectorAll("[data-f]").forEach(function (input) {
+          input.value = entry[input.getAttribute("data-f")] == null ? "" : entry[input.getAttribute("data-f")];
+        });
+        hint(el);
+      }
+      names(index, el);
+      var visible = filter === "all" || filter === state;
+      el.hidden = !visible;
+    }
+
+    /* The two teams as the card shows them: for the final, the teams picked
+       in its selects (saved or not), so the score labels and "won" chips
+       follow the pick straight away. */
+    function picked(index, el) {
+      var entry = schedule()[index];
+      return ["team1", "team2"].map(function (f) {
+        var select = el.querySelector('select[data-f="' + f + '"]');
+        return select && select.value ? select.value : entry[f];
+      });
+    }
+
+    function names(index, el) {
+      var teams = picked(index, el);
+      var labels = el.querySelectorAll("[data-name]");
+      var quick = el.querySelectorAll("[data-quick]");
+      teams.forEach(function (team, n) {
+        if (labels[n]) labels[n].textContent = team;
+        if (quick[n]) quick[n].textContent = team + " won";
+      });
+    }
+
+    function hint(el) {
+      var input = el.querySelector('[data-f="cricheroes"]');
+      var box = el.querySelector("[data-hint]");
+      if (!input || !box) return;
+      var v = input.value.trim();
+      box.textContent = !v ? "Leave empty to link to the tournament\u2019s matches on CricHeroes."
+        : /chshare\.link/i.test(v) ? "Short share links open the app store on phones. Open it on a computer and copy the full cricheroes.com address."
+        : !Cup.link(v) ? "Needs a full address starting with https://"
+        : "";
+      box.classList.toggle("is-bad", !!v && (!Cup.link(v) || /chshare\.link/i.test(v)));
+    }
+
+    function paintAll() {
+      var s = syncText();
+      sync.className = "admin-sync admin-sync--" + s.tone;
+      sync.querySelector(".admin-sync__text").textContent = s.text;
+      var allowed = canWrite();
+      root.querySelectorAll("[data-status], [data-advance], [data-reset], [data-hreset], [data-leaders]").forEach(function (b) {
+        b.disabled = !allowed;
+      });
+      root.querySelectorAll("[data-save]").forEach(function (b) {
+        var i = Number(b.closest(".acard").getAttribute("data-i"));
+        b.disabled = !allowed || !dirty[i];
+      });
+      root.querySelectorAll("[data-hsave]").forEach(function (b) {
+        b.disabled = !allowed || !heroDirty[b.closest(".aheroes").getAttribute("data-kind")];
+      });
+
+      now.innerHTML = nowHTML();
+      var adv = now.querySelector("[data-advance]");
+      if (adv) adv.disabled = !allowed;
+
+      schedule().forEach(function (e, i) { sync1(i); });
+      counts = { all: 0, live: 0, upcoming: 0, past: 0 };
+      schedule().forEach(function (e) { counts.all++; counts[stateOf(e)]++; });
+      root.querySelectorAll("[data-filter]").forEach(function (chip) {
+        var n = counts[chip.getAttribute("data-filter")];
+        chip.querySelector(".admin-filter__n").textContent = n ? " " + n : " 0";
+      });
+      root.querySelector("#admin-none").hidden = !!counts[filter];
+
+      ["orange", "purple"].forEach(function (kind) {
+        var section = root.querySelector('.aheroes[data-kind="' + kind + '"]');
+        var resetH = section.querySelector("[data-hreset]");
+        resetH.hidden = !Cup.live.savedHeroes(kind);
+        var busy = section.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+        if (!heroDirty[kind] && !busy) {
+          var rows = (Cup.data.caps || {})[kind] || [];
+          section.querySelector(".hrows").innerHTML = (rows.length ? rows : [{}]).map(function (r) { return heroRowHTML(kind, r); }).join("");
+        }
+      });
+    }
+
+    /* ---- matches ---- */
+
+    function setStatus(index, status) {
+      var wanted = current(index);
+      wanted.status = status;
+      return store(index, wanted);
+    }
+
+    list.addEventListener("click", function (event) {
+      var el = event.target.closest(".acard");
+      if (!el) return;
+      var index = Number(el.getAttribute("data-i"));
+
+      if (event.target.closest(".acard__top")) {
+        expanded[index] = !expanded[index];
+        el.querySelector(".acard__top").setAttribute("aria-expanded", String(!!expanded[index]));
+        el.querySelector(".acard__body").hidden = !expanded[index];
+        el.classList.toggle("is-open", !!expanded[index]);
+        return;
+      }
+
+      var statusButton = event.target.closest("[data-status]");
+      if (statusButton && !statusButton.disabled) {
+        var status = statusButton.getAttribute("data-status");
+        if (status === WORD[stateOf(schedule()[index])]) return;
+        var before = Cup.live.saved(index);
+        message(el, "Saving\u2026");
+        setStatus(index, status).then(function () {
+          message(el, "Saved");
+          say(label(schedule()[index]) + " is now " + status, function () { restore([{ i: index, doc: before }]); });
+        }, function (error) {
+          message(el, error.message, true);
+          paintAll();
+        });
+        return;
+      }
+
+      var quick = event.target.closest("[data-quick]");
+      if (quick) {
+        var result = el.querySelector('[data-f="result"]');
+        var teams = picked(index, el);
+        var kind = quick.getAttribute("data-quick");
+        result.value = kind === "tie" ? "Match tied" : kind === "nr" ? "No result" : (kind === "1" ? teams[0] : teams[1]) + " won by ";
+        markDirty(index, el);
+        result.focus();
+        var end = result.value.length;
+        try { result.setSelectionRange(end, end); } catch (e) { /* some inputs */ }
+        return;
+      }
+
+      if (event.target.closest("[data-leaders]")) {
+        // "Group A winner" -> the top of Group A's table, once it has played.
+        var leaders = Cup.standings && Cup.standings.leaders ? Cup.standings.leaders() : {};
+        var base = Cup.live.base(index) || {};
+        var filled = 0;
+        var missing = [];
+        ["team1", "team2"].forEach(function (f) {
+          var g = String(base[f] || "").match(/group\s+([a-z])\b/i);
+          if (!g) return;
+          var letter = g[1].toUpperCase();
+          if (leaders[letter]) {
+            el.querySelector('[data-f="' + f + '"]').value = leaders[letter];
+            filled++;
+          } else {
+            missing.push("Group " + letter);
+          }
+        });
+        if (filled) { markDirty(index, el); names(index, el); }
+        message(el, filled
+          ? (missing.length ? missing.join(" and ") + " has no results yet. " : "") + "Filled in from the tables. Save to keep it."
+          : "The group tables have no results yet.", !filled);
+        return;
+      }
+
+      if (event.target.closest("[data-save]")) {
+        var wanted = current(index);
+        el.querySelectorAll("[data-f]").forEach(function (input) { wanted[input.getAttribute("data-f")] = input.value; });
+        var link = String(wanted.cricheroes || "").trim();
+        if (link && !Cup.link(link)) {
+          message(el, "The CricHeroes link needs to start with https://", true);
+          return;
+        }
+        var prior = Cup.live.saved(index);
+        message(el, "Saving\u2026");
+        store(index, wanted).then(function () {
+          dirty[index] = false;
+          message(el, "Saved");
+          say(label(schedule()[index]) + " saved", function () { restore([{ i: index, doc: prior }]); });
+          paintAll();
+        }, function (error) {
+          message(el, error.message, true);
+        });
+        return;
+      }
+
+      if (event.target.closest("[data-reset]")) {
+        if (!window.confirm("Reset " + label(schedule()[index]) + " to the schedule file? What was saved for it is removed.")) return;
+        var was = Cup.live.saved(index);
+        Cup.live.resetMatch(index).then(function () {
+          dirty[index] = false;
+          paintAll();
+          say(label(schedule()[index]) + " reset", function () { restore([{ i: index, doc: was }]); });
+        }, function (error) { message(el, error.message, true); });
+      }
+    });
+
+    function markDirty(index, el) {
+      dirty[index] = true;
+      var save = el.querySelector("[data-save]");
+      if (save) save.disabled = !canWrite();
+      hint(el);
+    }
+
+    list.addEventListener("input", function (event) {
+      var el = event.target.closest(".acard");
+      if (el && event.target.matches("[data-f]")) markDirty(Number(el.getAttribute("data-i")), el);
+    });
+    list.addEventListener("change", function (event) {
+      var el = event.target.closest(".acard");
+      if (!el || !event.target.matches("select[data-f]")) return;
+      var index = Number(el.getAttribute("data-i"));
+      markDirty(index, el);
+      names(index, el);
+    });
+
+    /* Put entries back as they were saved before (null: nothing saved). */
+    function restore(items) {
+      var chain = Promise.resolve();
+      items.forEach(function (item) {
+        chain = chain.then(function () {
+          if (!item.doc) return Cup.live.saved(item.i) ? Cup.live.resetMatch(item.i) : null;
+          var fields = {};
+          for (var k in item.doc) if (k !== "at") fields[k] = item.doc[k];
+          return Cup.live.saveMatch(item.i, fields);
+        });
+      });
+      chain.then(function () { say("Undone"); }, function (error) { say(error.message); });
+    }
+
+    now.addEventListener("click", function (event) {
+      var go = event.target.closest("[data-advance]");
+      if (!go || go.disabled) return;
+      var all = schedule();
+      var changes = [];
+      var next = -1;
+      all.forEach(function (entry, i) {
+        var s = stateOf(entry);
+        if (s === "live") changes.push({ i: i, status: "Past" });
+        else if (s === "upcoming" && next === -1) next = i;
+      });
+      if (next !== -1) changes.push({ i: next, status: "Live" });
+      if (!changes.length) return;
+      var before = changes.map(function (c) { return { i: c.i, doc: Cup.live.saved(c.i) }; });
+      go.disabled = true;
+      go.classList.add("is-busy");
+      var chain = Promise.resolve();
+      changes.forEach(function (c) { chain = chain.then(function () { return setStatus(c.i, c.status); }); });
+      chain.then(function () {
+        changes.forEach(function (c) {
+          if (c.status === "Past" && !isEvent(all[c.i])) expanded[c.i] = true; // ready for the result
+          if (c.status === "Live" && !isEvent(all[c.i])) expanded[c.i] = true;
+        });
+        var ended = changes.filter(function (c) { return c.status === "Past"; }).map(function (c) { return label(all[c.i]); });
+        var started = changes.filter(function (c) { return c.status === "Live"; }).map(function (c) { return label(all[c.i]); });
+        say([ended.length ? ended.join(" & ") + " ended" : "", started.length ? started[0] + " is live" : ""].filter(has).join(" \u00b7 "), function () { restore(before); });
+        paintAll();
+      }, function (error) {
+        say(error.message);
+        paintAll();
+      });
+    });
+
+    /* ---- heroes ---- */
+
+    root.querySelectorAll(".aheroes").forEach(function (section) {
+      var kind = section.getAttribute("data-kind");
+      var save = section.querySelector("[data-hsave]");
+
+      function changed() {
+        heroDirty[kind] = true;
+        save.disabled = !canWrite();
+      }
+
+      section.addEventListener("input", changed);
+      section.addEventListener("change", changed);
+      section.addEventListener("click", function (event) {
+        if (event.target.closest("[data-add]")) {
+          var rows = section.querySelector(".hrows");
+          if (rows.children.length >= 8) {
+            message(section, "Eight is plenty: the Heroes page shows the top five.", true);
+            return;
+          }
+          rows.insertAdjacentHTML("beforeend", heroRowHTML(kind, {}));
+          rows.lastElementChild.querySelector("select").focus();
+          changed();
+          return;
+        }
+        var remove = event.target.closest("[data-remove]");
+        if (remove) {
+          var li = remove.closest(".hrow");
+          var rowsBox = section.querySelector(".hrows");
+          if (rowsBox.children.length === 1) {
+            li.querySelectorAll("select, input").forEach(function (f) { f.value = ""; });
+          } else {
+            li.remove();
+          }
+          changed();
+          return;
+        }
+        if (event.target.closest("[data-hsave]")) {
+          var read = readHeroes(section, kind);
+          if (read.problem) {
+            message(section, read.problem, true);
+            return;
+          }
+          message(section, "Saving\u2026");
+          Cup.live.saveHeroes(kind, read.rows).then(function () {
+            heroDirty[kind] = false;
+            message(section, "Saved");
+            say(CAP[kind].title + " saved");
+            paintAll();
+          }, function (error) { message(section, error.message, true); });
+          return;
+        }
+        if (event.target.closest("[data-hreset]")) {
+          if (!window.confirm("Reset the " + CAP[kind].title + " to the file? What was saved for it is removed.")) return;
+          Cup.live.resetHeroes(kind).then(function () {
+            heroDirty[kind] = false;
+            paintAll();
+            say(CAP[kind].title + " reset");
+          }, function (error) { message(section, error.message, true); });
+        }
+      });
+    });
+
+    /* ---- filter and lock ---- */
+
+    root.querySelector(".admin-filter").addEventListener("click", function (event) {
+      var chip = event.target.closest("[data-filter]");
+      if (!chip) return;
+      filter = chip.getAttribute("data-filter");
+      root.querySelectorAll("[data-filter]").forEach(function (c) { c.setAttribute("aria-pressed", String(c === chip)); });
+      paintAll();
+    });
+
+    root.querySelector("#admin-lock").addEventListener("click", function () {
+      Cup.live.signOut();
+      Cup.pages.admin.render(root);
+      window.scrollTo(0, 0);
+    });
+
+    paintAll();
+    view = { root: root, paint: paintAll, marker: list };
+  }
+
+  /* Connection changes and saved data repaint the page while it is open. */
+  Cup.live && Cup.live.watch(function () {
+    if (view && view.root.contains(view.marker) && view.root.getAttribute("data-page") === "admin") view.paint();
+  });
+
+  Cup.pages.admin = {
+    render: function (root) {
+      view = null;
+      if (!Cup.live) {
+        root.innerHTML = '<div class="page-head"><h1>Admin</h1></div><p class="panel empty">The admin tools could not load. Reload to try again.</p>';
+        return;
+      }
+      var open = isUnlocked();
+      Cup.live.unlock(open);
+      if (open) mount(root);
+      else gate(root);
+    },
+    onData: function () {
+      if (view && view.root.contains(view.marker)) view.paint();
+    },
+  };
+})();

@@ -1,0 +1,72 @@
+# Pramukh Cup 2026 admin page: handover notes
+
+The organisers' match day page for the Pramukh Cup 2026 site. It moves
+matches from Upcoming to Live to Past, takes scores, results and CricHeroes
+links, sets the final's teams, and keeps the Orange and Purple Cap leaders.
+Every save shows on the public site, for every visitor, within a second or
+two.
+
+It is kept apart from the public site (owner's request, Dec 2026): the
+public site has no link, page or wording about it. Don't add a link to this
+page anywhere on the public site.
+
+## How it works
+
+- **Served by GitHub Pages** from this repository's `main` branch, on the
+  same host as the public site (codewvansh.github.io). It loads the public
+  site's `css/site.css`, `data/tournament.js`, `js/core.js`, `js/live.js` and
+  `js/standings.js` from `/pramukh-cup-2026/`, so the schedule, the teams and
+  the way saves are laid over the file always match the site. Change those
+  in the public site's repository, `codewvansh/pramukh-cup-2026`; this page
+  follows. Renaming that repository or moving those files breaks this page.
+- **The PIN** (6 digits) is the password of the admin login in the
+  organisers' Firebase project: user `pramukh-cup-admin@example.com` in
+  Authentication > Users. That address is a login name, not a mailbox.
+  Google checks the PIN when it's entered (`js/desk.js`, through the
+  Identity Toolkit REST API); the PIN is not in this code. The sign-in lasts
+  while the tab is open, and **Lock** ends it. To change the PIN, change that
+  user's password in the Firebase console.
+- **Saving**: each change is written to the `live/state` document in Cloud
+  Firestore through its REST API, with the sign-in's token, one save at a
+  time. The database's rules (set in the Firebase console, shown in the
+  public site's README.md) let only that login write, so nobody else can
+  save, whatever they do with this page. The public site's `js/live.js`
+  describes the document's fields.
+- **"What visitors see"** is the real public site in a frame, listening to
+  the database like every visitor's copy. It's a sheet at the bottom on
+  phones and a column on wide screens.
+
+## Using it on the day
+
+1. Open the admin address and enter the PIN.
+2. **Now** shows the match being played and the next one. Its button ends
+   the live match (Past) and starts the next (Live). **Undo** shows for a
+   few seconds after.
+3. Tap a match card to open it. The status buttons save at once. Scores, the
+   result, the CricHeroes link (and the final's two teams) save with
+   **Save**. **Reset** takes the match back to what `data/tournament.js`
+   says.
+4. **Heroes**: pick the leaders from the squads and save.
+5. The dot at the top turns green when it's connected and signed in.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `index.html` | The page: top bar, `<main>` (drawn by `js/admin.js`), "What visitors see", and the scripts, the site's first. |
+| `css/admin.css` | The admin parts only (PIN gate, Now, match cards, caps editor, preview). The site's own stylesheet loads first. |
+| `js/desk.js` | Signing in with the PIN, saving to Firestore, and the preview frame. Replaces the site's `Cup.live` with the calls the page uses. `SITE` (the site's path), `ADMIN_EMAIL` and `PAGE` are at the top. |
+| `js/admin.js` | The page itself: the PIN gate, Now, the match cards, Heroes, the help. |
+| `js/main.js` | Starts it, redraws if the schedule's shape changes, and runs the preview sheet. |
+| `.nojekyll` | Tells GitHub Pages to serve the files as they are. |
+
+## If something is wrong
+
+- **"This page isn't connected to the database yet"**: `FIREBASE` in the
+  public site's `js/live.js` is empty.
+- **"That PIN isn't right" with the right PIN**: check the user's email in
+  Authentication > Users is exactly `pramukh-cup-admin@example.com`, and
+  that Email/Password sign-in is switched on.
+- **"The database didn't accept the save"**: the rules in Firestore > Rules
+  are missing or have a typo.
+- **The dot stays amber**: no internet, or Firestore isn't created yet.
