@@ -11,6 +11,9 @@
      project (Authentication > Users: ADMIN_EMAIL below). Google checks it;
      it is not written anywhere in this code. The sign-in lasts while this
      tab is open (sessionStorage), and "Lock" ends it.
+   - Setting the PIN, the first time: setPin() makes that login with the
+     PIN chosen on the page. Once the login exists, Google refuses to make
+     it again (EMAIL_EXISTS), so nobody can replace the PIN this way.
    - Saving: each change is written to the live/state document through
      Firestore's REST API with the sign-in's token. The database's rules
      (Firebase console > Firestore > Rules) accept writes from ADMIN_EMAIL
@@ -32,7 +35,7 @@
   var SITE = "/pramukh-cup-2026/"; // the public site, on this same host
   var PAGE = "schedule"; // the site page "What visitors see" opens on
   var ADMIN_EMAIL = "pramukh-cup-admin@example.com";
-  var SESSION_KEY = "cup-desk-session";
+  var SESSION_KEY = "cup-admin-session";
   var STATUSES = core.STATUSES;
   var LIMITS = core.LIMITS;
   var CAP_FIELDS = core.CAP_FIELDS;
@@ -108,16 +111,44 @@
       email: ADMIN_EMAIL,
       password: String(pin || ""),
       returnSecureToken: true,
-    }).then(function (data) {
-      keep({ id: data.idToken, refresh: data.refreshToken, until: Date.now() + Number(data.expiresIn || 3600) * 1000 });
-      tell();
-    }, function (error) {
+    }).then(start, function (error) {
       if (error.code === "offline") throw error;
       var m = error.message;
       if (/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND|MISSING_PASSWORD|WEAK_PASSWORD/.test(m)) throw failure("That PIN isn\u2019t right.", "wrong");
-      if (/TOO_MANY_ATTEMPTS/.test(m)) throw failure("Too many tries. Wait a few minutes, then try again.", "wait");
-      throw failure("The database turned the sign-in down (" + m.split(" ")[0].slice(0, 60) + "). Check the admin login in the Firebase console.", "setup");
+      throw common(m, "sign-in");
     });
+  }
+
+  /* Resolves once the login is made and signed in; rejects with code
+     "exists" (a PIN is set already), "wait", "offline" or "setup". */
+  function setPin(pin) {
+    if (!config) return Promise.reject(failure("This page isn\u2019t connected to the database yet.", "setup"));
+    return post("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=" + encodeURIComponent(config.apiKey), {
+      email: ADMIN_EMAIL,
+      password: String(pin || ""),
+      returnSecureToken: true,
+    }).then(start, function (error) {
+      if (error.code === "offline") throw error;
+      var m = error.message;
+      if (/EMAIL_EXISTS/.test(m)) throw failure("A PIN is set already. Enter it to unlock.", "exists");
+      if (/WEAK_PASSWORD|PASSWORD_DOES_NOT_MEET/.test(m)) throw failure("The Firebase project asks for more than 6 digits. In the Firebase console, Authentication > Settings > Password policy, take the extra rules off.", "setup");
+      throw common(m, "PIN");
+    });
+  }
+
+  function start(data) {
+    keep({ id: data.idToken, refresh: data.refreshToken, until: Date.now() + Number(data.expiresIn || 3600) * 1000 });
+    tell();
+  }
+
+  /* Google's answers that mean the same for signing in and setting the PIN. */
+  function common(m, what) {
+    if (/TOO_MANY_ATTEMPTS/.test(m)) return failure("Too many tries. Wait a few minutes, then try again.", "wait");
+    if (/OPERATION_NOT_ALLOWED|ADMIN_ONLY_OPERATION|CONFIGURATION_NOT_FOUND/.test(m)) {
+      return failure("PIN sign-in isn\u2019t switched on yet. In the Firebase console: Authentication > Sign-in method > Email/Password.", "setup");
+    }
+    if (/API_KEY|API key/i.test(m)) return failure("The database doesn\u2019t know this page\u2019s key. Check FIREBASE in the site\u2019s js/live.js.", "setup");
+    return failure("The database turned the " + what + " down (" + m.split(" ")[0].slice(0, 60) + "). Check Authentication in the Firebase console.", "setup");
   }
 
   function signOut() {
@@ -324,6 +355,7 @@
 
     signedIn: function () { return !!readSession(); },
     signIn: signIn,
+    setPin: setPin,
     signOut: signOut,
 
     /* Where to show the site (js/main.js). */

@@ -10,6 +10,9 @@ It is kept apart from the public site (owner's request, Dec 2026): the
 public site has no link, page or wording about it. Don't add a link to this
 page anywhere on the public site.
 
+Address: https://codewvansh.github.io/admin/ (this repository, `codewvansh/admin`,
+served by GitHub Pages).
+
 ## How it works
 
 - **Served by GitHub Pages** from this repository's `main` branch, on the
@@ -24,8 +27,15 @@ page anywhere on the public site.
   Authentication > Users. That address is a login name, not a mailbox.
   Google checks the PIN when it's entered (`js/desk.js`, through the
   Identity Toolkit REST API); the PIN is not in this code. The sign-in lasts
-  while the tab is open, and **Lock** ends it. To change the PIN, change that
-  user's password in the Firebase console.
+  while the tab is open, and **Lock** ends it.
+- **Setting the PIN** happens once, on this page: "First time here? Set
+  the PIN" asks for 6 digits twice and makes that login with them. Once the
+  login exists, Google refuses to make it again, so nobody can replace the
+  PIN from the page; they're told a PIN is set and sent back to Unlock. The
+  link hides itself on a phone once a PIN has worked there (it remembers
+  only that, never the PIN). **To change the PIN** (or if it's forgotten):
+  in the Firebase console, Authentication > Users, delete
+  `pramukh-cup-admin@example.com`, then open this page and set it again.
 - **Saving**: each change is written to the `live/state` document in Cloud
   Firestore through its REST API, with the sign-in's token, one save at a
   time. The database's rules (set in the Firebase console, shown in the
@@ -38,7 +48,8 @@ page anywhere on the public site.
 
 ## Using it on the day
 
-1. Open the admin address and enter the PIN.
+1. Open the admin address and enter the PIN. (The very first time, tap
+   "First time here? Set the PIN" instead.)
 2. **Now** shows the match being played and the next one. Its button ends
    the live match (Past) and starts the next (Live). **Undo** shows for a
    few seconds after.
@@ -65,8 +76,12 @@ page anywhere on the public site.
 - **"This page isn't connected to the database yet"**: `FIREBASE` in the
   public site's `js/live.js` is empty.
 - **"That PIN isn't right" with the right PIN**: check the user's email in
-  Authentication > Users is exactly `pramukh-cup-admin@example.com`, and
-  that Email/Password sign-in is switched on.
+  Authentication > Users is exactly `pramukh-cup-admin@example.com`. If
+  there's no user there, no PIN has been set yet: use "Set the PIN".
+- **"PIN sign-in isn't switched on yet"**: Authentication > Sign-in method >
+  Email/Password > Enable.
+- **"The Firebase project asks for more than 6 digits"**: Authentication >
+  Settings > Password policy has extra rules switched on; take them off.
 - **"The database didn't accept the save"**: the rules in Firestore > Rules
   are missing or have a typo.
 - **The dot stays amber**: no internet, or Firestore isn't created yet.

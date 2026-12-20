@@ -695,6 +695,26 @@ html:not(.is-unlocked) .preview { display: none; }
 .pin.is-busy .pin__box,
 .pin.is-busy .pin__go { opacity: 0.6; pointer-events: none; }
 
+/* "First time here? Set the PIN" / "Back to Unlock": a quiet text button
+   under the form, a full finger's height to tap. */
+.admin-gate__switch {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--navy);
+  font: 600 0.875rem/1 var(--font-body);
+  text-decoration: underline;
+  text-decoration-color: rgba(4, 52, 108, 0.3);
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+.admin-gate__switch:hover { text-decoration-color: currentColor; }
+
+.admin-gate__switch:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; border-radius: 0.5rem; }
+
 /* Full-height figures in the admin's slab titles, as in the site's own
    last block. */
 .admin-gate__title,

@@ -5,7 +5,8 @@
 
    A 6-digit PIN opens it. The PIN is the password of the admin login in
    the organisers' Firebase project, so Google checks it (js/desk.js); it is
-   not in this code. To change it, change that login's password in the
+   not in this code. The first time, "Set the PIN" makes that login with
+   the digits chosen here; after that the PIN can only be replaced from the
    Firebase console (README.md).
 
    Saving goes through js/desk.js, straight to the database the public site
@@ -53,22 +54,45 @@
     return Cup.live.signedIn();
   }
 
-  function gate(root) {
+  /* "Set the PIN" shows until this phone has seen a PIN work (or heard
+     that one is set). While setting it: { first: "" } then the digits. */
+  var KNOWN_KEY = "cup-admin-pin-set";
+  var choosing = null;
+
+  function pinKnown() {
+    try { return localStorage.getItem(KNOWN_KEY) === "1"; } catch (e) { return false; }
+  }
+
+  function markKnown() {
+    try { localStorage.setItem(KNOWN_KEY, "1"); } catch (e) { /* the link just stays */ }
+  }
+
+  var GATE_COPY = {
+    unlock: { title: "Organisers only", text: "Enter the 6-digit PIN to update matches as the day goes on.", go: "Unlock" },
+    choose: { title: "Set the PIN", text: "Choose 6 digits for this page. Anyone with them can update the matches, so share them with the organisers only.", go: "Next" },
+    again: { title: "Set the PIN", text: "Enter the same 6 digits again.", go: "Set the PIN" },
+  };
+
+  function gate(root, note) {
+    var step = !choosing ? "unlock" : choosing.first ? "again" : "choose";
+    var copy = GATE_COPY[step];
+    var other = step !== "unlock" ? "Back to Unlock" : pinKnown() ? "" : "First time here? Set the PIN";
     root.innerHTML =
       '<div class="page-head"><h1>Admin</h1></div>' +
       '<section class="admin-gate" aria-labelledby="gate-title">' +
         '<span class="admin-gate__lock">' + ICON.lock + "</span>" +
-        '<h2 class="admin-gate__title" id="gate-title">Organisers only</h2>' +
-        '<p class="admin-gate__text">Enter the 6-digit PIN to update matches as the day goes on.</p>' +
+        '<h2 class="admin-gate__title" id="gate-title">' + copy.title + "</h2>" +
+        '<p class="admin-gate__text" id="gate-text">' + copy.text + "</p>" +
         '<form class="pin" id="pin-form" novalidate>' +
-          '<label class="visually-hidden" for="pin-input">PIN</label>' +
+          '<label class="visually-hidden" for="pin-input">' + (step === "unlock" ? "PIN" : "New PIN") + "</label>" +
           '<div class="pin__box">' +
             '<span class="pin__cells" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></span>' +
-            '<input class="pin__input" id="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go">' +
+            '<input class="pin__input" id="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="gate-text">' +
           "</div>" +
           '<p class="pin__error" id="pin-error" role="alert"></p>' +
-          '<button type="submit" class="button button--primary pin__go">Unlock</button>' +
+          '<button type="submit" class="button button--primary pin__go">' + copy.go + "</button>" +
         "</form>" +
+        (other ? '<button type="button" class="admin-gate__switch" id="pin-switch">' + other + "</button>" : "") +
       "</section>";
 
     var form = root.querySelector("#pin-form");
@@ -78,6 +102,7 @@
     var box = root.querySelector(".pin__box");
     var busy = false;
     var timer = 0;
+    error.textContent = note || "";
 
     function paint() {
       var n = input.value.length;
@@ -88,16 +113,25 @@
     }
 
     function waiting() {
+      if (step !== "unlock") return false;
       var left = Math.ceil((waitUntil - Date.now()) / 1000);
       if (left <= 0) {
         input.disabled = false;
-        error.textContent = "";
+        if (/^Too many tries\. Try again in/.test(error.textContent)) error.textContent = "";
         clearInterval(timer);
         return false;
       }
       input.disabled = true;
       error.textContent = "Too many tries. Try again in " + left + " s.";
       return true;
+    }
+
+    function shake() {
+      input.value = "";
+      paint();
+      box.classList.remove("is-wrong");
+      void box.offsetWidth; // restart the shake
+      box.classList.add("is-wrong");
     }
 
     function check() {
@@ -107,17 +141,37 @@
         error.textContent = "The PIN has 6 digits.";
         return;
       }
+      if (step === "choose") {
+        choosing.first = pin;
+        gate(root);
+        return;
+      }
+      if (step === "again" && pin !== choosing.first) {
+        choosing.first = "";
+        gate(root, "Those didn\u2019t match. Choose the 6 digits again.");
+        return;
+      }
       busy = true;
       form.classList.add("is-busy");
-      Cup.live.signIn(pin).then(function () {
+      (step === "again" ? Cup.live.setPin(pin) : Cup.live.signIn(pin)).then(function () {
         busy = false;
         form.classList.remove("is-busy");
         tries = 0;
+        choosing = null;
+        markKnown();
         box.classList.add("is-ok");
         setTimeout(function () { if (root.contains(form)) Cup.pages.admin.render(root); }, 260);
       }, function (problem) {
         busy = false;
         form.classList.remove("is-busy");
+        if (problem.code === "exists") {
+          // A PIN was set before (on another phone, or by someone else):
+          // back to Unlock, and no more "Set the PIN" here.
+          choosing = null;
+          markKnown();
+          gate(root, problem.message);
+          return;
+        }
         if (problem.code !== "wrong") {
           // Not a wrong PIN: no connection, Google asking for a wait, or the
           // database not set up. Keep the digits so a retry is one tap.
@@ -125,16 +179,12 @@
           return;
         }
         tries++;
-        input.value = "";
-        paint();
-        box.classList.remove("is-wrong");
-        void box.offsetWidth; // restart the shake
-        box.classList.add("is-wrong");
+        shake();
         if (tries >= 5) {
           tries = 0;
           waitUntil = Date.now() + 30000;
           waiting();
-          timer = setInterval(function () { if (!root.contains(form) || !waiting()) clearInterval(timer); else waiting(); }, 1000);
+          timer = setInterval(function () { if (!root.contains(form) || !waiting()) clearInterval(timer); }, 1000);
         } else {
           error.textContent = "That PIN isn\u2019t right." + (tries >= 3 ? " " + (5 - tries) + " more " + (5 - tries === 1 ? "try" : "tries") + " before a short wait." : "");
         }
@@ -153,9 +203,18 @@
       event.preventDefault();
       check();
     });
+    var toggle = root.querySelector("#pin-switch");
+    if (toggle) {
+      toggle.addEventListener("click", function () {
+        choosing = choosing ? null : { first: "" };
+        gate(root);
+        root.querySelector("#pin-input").focus();
+      });
+    }
     if (waiting()) timer = setInterval(function () { if (!root.contains(form) || !waiting()) clearInterval(timer); }, 1000);
     paint();
-    if (window.matchMedia && matchMedia("(min-width: 768px)").matches) input.focus();
+    // Between the two steps of setting the PIN the keyboard stays up.
+    if (step === "again" || (window.matchMedia && matchMedia("(min-width: 768px)").matches)) input.focus();
   }
 
   /* ------------------------------ helpers ------------------------------ */
