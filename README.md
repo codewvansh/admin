@@ -15,13 +15,18 @@ served by GitHub Pages).
 
 ## How it works
 
-- **Served by GitHub Pages** from this repository's `main` branch, on the
-  same host as the public site (codewvansh.github.io). It loads the public
-  site's `css/site.css`, `data/tournament.js`, `js/core.js`, `js/live.js` and
-  `js/standings.js` from `/pramukh-cup-2026/`, so the schedule, the teams and
-  the way saves are laid over the file always match the site. Change those
-  in the public site's repository, `codewvansh/pramukh-cup-2026`; this page
-  follows. Renaming that repository or moving those files breaks this page.
+- **Served by GitHub Pages** from this repository's `main` branch. It loads
+  the public site's `css/site.css`, `data/tournament.js`, `js/core.js`,
+  `js/live.js` and `js/standings.js` from the site's own address,
+  `https://pramukhcup.ca/` (in `index.html` and `SITE` in `js/desk.js`), so
+  the schedule, the teams and the way saves are laid over the file always
+  match the site. Change those in the public site's repository,
+  `Siddharth0903/pramukh-cup-2026`; this page follows. Until Dec 2026 it
+  loaded them from `/pramukh-cup-2026/` on codewvansh.github.io; that
+  stopped working when the site's repository moved to Siddharth0903 and
+  pramukhcup.ca. The site must answer on https (GitHub Pages settings:
+  Enforce HTTPS), or the browser blocks its files on this https page.
+  Moving those files, or the site's address, breaks this page.
 - **The PIN** (6 digits) is the password of the admin login in the
   organisers' Firebase project: user `pramukh-cup-admin@example.com` in
   Authentication > Users. That address is a login name, not a mailbox.

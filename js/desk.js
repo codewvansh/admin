@@ -2,8 +2,8 @@
    desk.js - signing in and saving, for the admin page.
 
    The page loads the public site's own data/tournament.js, js/core.js and
-   js/live.js first (from SITE below, the same address as this page on
-   GitHub Pages), so it has the site's schedule, keys and live data: the
+   js/live.js first (from SITE below, the public site's own address,
+   pramukhcup.ca), so it has the site's schedule, keys and live data: the
    site's Cup.live keeps listening to the database, here as on the site.
    This file replaces Cup.live with the calls the admin page uses, and adds:
 
@@ -32,7 +32,7 @@
   var core = Cup.live; // the site's js/live.js
   if (!core || typeof core.keys !== "function") return;
 
-  var SITE = "/pramukh-cup-2026/"; // the public site, on this same host
+  var SITE = "https://pramukhcup.ca/"; // the public site (same as in index.html)
   var PAGE = "schedule"; // the site page "What visitors see" opens on
   var ADMIN_EMAIL = "pramukh-cup-admin@example.com";
   var SESSION_KEY = "cup-admin-session";
