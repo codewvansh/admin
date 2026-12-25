@@ -462,39 +462,184 @@
 
 .hrows { display: grid; gap: 0.625rem; margin: 0; padding: 0; list-style: none; counter-reset: hrow; }
 
-.hrow {
-  position: relative;
+/* A player in the list: rank, name and team, the numbers, a pencil. The
+   pencil opens the fields underneath (owner's request, Dec 2026: change
+   only the rows that need it). */
+.hrow { counter-increment: hrow; background: var(--tint); border-radius: 0.875rem; }
+
+.hrow.is-check { box-shadow: inset 0 0 0 2px var(--red-ink); }
+
+.hrow__view {
   display: grid;
-  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)) auto;
-  align-items: end;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  background: var(--tint);
-  border-radius: 0.875rem;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.75rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
 }
 
-.aheroes--purple .hrow { --n: 4; }
+.hrow__rank {
+  width: 1.75rem;
+  height: 1.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cap, var(--navy));
+  border-radius: 50%;
+  color: #fff;
+  font: 700 0.8125rem/1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.aheroes--orange .hrow__rank { background: #b35e05; } /* the cap's orange, dark enough for white */
+
+.hrow__rank::before { content: counter(hrow); }
+
+.hrow__show { display: contents; }
+
+.hrow__who-text { display: grid; gap: 0.125rem; min-width: 0; }
+
+.hrow__name,
+.hrow__team { overflow-wrap: anywhere; }
+
+.hrow__name { color: var(--ink); font-size: 0.9375rem; font-weight: 700; line-height: 1.25; }
+
+.hrow__name--none { color: var(--red-ink); }
+
+.hrow__team { color: var(--muted); font-size: 0.8125rem; }
+
+.hrow__stat { display: grid; grid-template-columns: auto auto; align-items: baseline; justify-content: end; column-gap: 0.25rem; text-align: right; }
+
+.hrow__big { color: var(--navy); font: 700 1.25rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+
+.hrow__unit { color: var(--muted); font-size: 0.75rem; font-weight: 600; }
+
+.hrow__more { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+
+.hrow__edit { width: 2.75rem; height: 2.75rem; }
+
+.hrow.is-open .hrow__edit { background: var(--navy); border-color: var(--navy); color: #fff; }
+
+.hrow__form {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  align-items: end;
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+
+.aheroes--purple .hrow__form { --n: 4; }
 
 .hrow__who { grid-column: 1 / -1; }
 
-.hrow__x { width: 2.875rem; height: 2.875rem; }
-
-.hrow__x svg { width: 1.125rem; height: 1.125rem; }
-
 .hrow .afield input { text-align: center; padding: 0 0.375rem; }
+
+.hrow__bar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+
+.hrow__x { color: var(--red-ink); padding-left: 0; }
+
+.hrow__done { min-width: 6rem; }
+
+.aheroes { scroll-margin-top: calc(var(--bar) + 5rem); }
+
+.aheroes__note { margin: 0; padding: 0.625rem 0.75rem; background: var(--tint); border-radius: 0.75rem; color: var(--ink); font-size: 0.8125rem; line-height: 1.45; }
+
+.aheroes__note.is-bad { background: var(--red-tint); color: var(--red-ink); font-weight: 600; }
+
+.aheroes__empty { margin: 0; padding: 1rem; background: var(--tint); border-radius: 0.875rem; color: var(--muted); font-size: 0.875rem; text-align: center; }
 
 .aheroes__add { justify-self: start; text-decoration: none; }
 
-/* Read from screenshot (js/shots.js) */
-.ashot { display: grid; justify-items: start; gap: 0.375rem; }
+/* Matches | Heroes: stays under the top bar while the page scrolls. */
+.atabs {
+  position: sticky;
+  top: calc(var(--bar) + env(safe-area-inset-top) + 0.5rem);
+  z-index: 15;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: 0 0 1.25rem;
+  padding: 0.25rem;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: 0 10px 22px -14px rgba(4, 52, 108, 0.45);
+}
+
+.atabs__tab {
+  min-height: 2.75rem;
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  font: 700 0.9375rem/1 var(--font-body);
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.atabs__tab:hover { color: var(--ink); }
+
+.atabs__tab[aria-selected="true"] { background: var(--navy); color: #fff; box-shadow: 0 6px 14px -8px var(--navy); }
+
+.atabs__tab:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+
+/* Read from screenshots (js/shots.js): the first thing on the Heroes tab. */
+.ashot { display: grid; gap: 0.625rem; margin-bottom: 1.25rem; }
+
+.ashot__button {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  min-height: 4.75rem;
+  padding: 0.875rem 1.125rem;
+  background: linear-gradient(150deg, #0a4a91, var(--navy) 55%, #021a38);
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: 0 14px 28px -14px var(--navy);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.2s ease;
+}
+
+.ashot__button:active:not(:disabled) { transform: scale(0.98); }
+
+.ashot__button:focus-visible { outline: 3px solid var(--navy); outline-offset: 3px; }
+
+.ashot__button:disabled { cursor: progress; opacity: 0.8; }
+
+.ashot__icon {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #f08a1c, #6d3fc0);
+  border-radius: 0.875rem;
+}
+
+.ashot__icon svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.ashot__words { display: grid; gap: 0.25rem; }
+
+.ashot__words strong { font: 700 1.1875rem/1.2 var(--font-display); }
+
+.ashot__words span { font-size: 0.8125rem; opacity: 0.85; }
+
+.ashot.is-busy .ashot__icon { animation: ashot-busy 1.2s ease-in-out infinite; }
+
+@keyframes ashot-busy { 50% { opacity: 0.55; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ashot.is-busy .ashot__icon { animation: none; }
+}
 
 .ashot__msg { margin: 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
 
 .ashot__msg.is-bad { color: var(--red-ink); font-weight: 600; }
-
-.ashot__button:disabled { opacity: 0.6; cursor: progress; }
-
-.hrow.is-check { box-shadow: inset 0 0 0 2px var(--red-ink); }
 
 /* How saving works */
 .admin-help {
@@ -537,9 +682,9 @@
 }
 
 @media (max-width: 359px) {
-  .hrow { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
-  .aheroes--purple .hrow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .aheroes--purple .hrow__x { grid-column: 2; justify-self: end; }
+  .hrow__form,
+  .aheroes--purple .hrow__form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hrow__view { gap: 0.5rem; }
 }
 
 /* ------------------------------- Admin site -------------------------------
