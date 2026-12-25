@@ -45,6 +45,7 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"></path></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>',
+    pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16v4Z"></path><path d="m13.5 6.5 4 4"></path></svg>',
     image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="m20.5 16-4.5-4.5L7 19.5"></path></svg>',
   };
 
@@ -466,22 +467,67 @@
     return playerOptionsCache;
   }
 
-  function heroRowHTML(kind, row) {
+  /* A player as the list shows them: name, team, and the numbers. The
+     fields behind the pencil hold the real values; this reads from them. */
+  function heroView(kind, row) {
+    var bits = [];
+    function n(v) { return v !== "" && v != null; }
+    var big = row[CAP[kind].main];
+    if (kind === "orange") {
+      if (n(row.balls)) bits.push(row.balls + " balls");
+    } else {
+      if (n(row.overs)) bits.push(row.overs + " ov");
+      if (n(row.runs)) bits.push(row.runs + " runs");
+    }
+    if (n(row.matches)) bits.push(row.matches + " mat");
+    return (
+      '<span class="hrow__who-text">' +
+        (has(row.player)
+          ? '<strong class="hrow__name">' + esc(row.player) + '</strong><span class="hrow__team">' + esc(row.team || "") + "</span>"
+          : '<strong class="hrow__name hrow__name--none">Choose the player</strong><span class="hrow__team">' + esc(row.read ? "Read as \u201c" + row.read + "\u201d" : "Tap the pencil") + "</span>") +
+      "</span>" +
+      '<span class="hrow__stat"><span class="hrow__big">' + (n(big) ? esc(big) : "\u2013") + '</span><span class="hrow__unit">' + (kind === "orange" ? "runs" : "wkts") + "</span>" +
+        (bits.length ? '<span class="hrow__more">' + esc(bits.join(" \u00b7 ")) + "</span>" : "") +
+      "</span>"
+    );
+  }
+
+  /* The values in a row's fields, as heroView takes them. */
+  function heroFields(li, kind) {
+    var who = li.querySelector('[data-h="who"]').value;
+    var parts = who ? who.split("|") : ["", ""];
+    var row = { team: parts[0], player: parts.slice(1).join("|"), read: li.getAttribute("data-read") || "" };
+    CAP[kind].cols.forEach(function (c) { row[c[0]] = li.querySelector('[data-h="' + c[0] + '"]').value.trim(); });
+    return row;
+  }
+
+  function heroRowHTML(kind, row, open) {
     row = row || {};
     var value = has(row.player) ? row.team + "|" + row.player : "";
     var known = !value || (Cup.findTeam(row.team) && Cup.players(Cup.findTeam(row.team)).some(function (p) { return p.name === row.player; }));
+    var check = !has(row.player) && open;
     return (
-      '<li class="hrow">' +
-        '<label class="afield hrow__who"><span class="afield__label">Player</span>' +
-          '<select data-h="who">' +
-            (known ? "" : '<option value="' + esc(value) + '">' + esc(row.player + (row.team ? " (" + row.team + ")" : "")) + "</option>") +
-            playerOptions().replace('value="' + esc(value) + '"', 'value="' + esc(value) + '" selected') +
-          "</select></label>" +
-        CAP[kind].cols.map(function (c) {
-          return '<label class="afield hrow__num"><span class="afield__label">' + c[1] + "</span>" +
-            '<input data-h="' + c[0] + '" type="text" inputmode="' + (c[2] === "number" ? "numeric" : "decimal") + '" autocomplete="off" maxlength="6" value="' + esc(row[c[0]] == null ? "" : row[c[0]]) + '"></label>';
-        }).join("") +
-        '<button type="button" class="icon-button hrow__x" data-remove aria-label="Remove this player">' + ICON.x + "</button>" +
+      '<li class="hrow' + (open ? " is-open" : "") + (check ? " is-check" : "") + '"' + (row.read ? ' data-read="' + esc(row.read) + '"' : "") + ">" +
+        '<div class="hrow__view">' +
+          '<span class="hrow__rank" aria-hidden="true"></span>' +
+          '<span class="hrow__show">' + heroView(kind, row) + "</span>" +
+          '<button type="button" class="icon-button hrow__edit" data-edit aria-expanded="' + !!open + '" aria-label="Edit ' + esc(has(row.player) ? row.player : "this player") + '">' + ICON.pencil + "</button>" +
+        "</div>" +
+        '<div class="hrow__form"' + (open ? "" : " hidden") + ">" +
+          '<label class="afield hrow__who"><span class="afield__label">Player</span>' +
+            '<select data-h="who">' +
+              (known ? "" : '<option value="' + esc(value) + '">' + esc(row.player + (row.team ? " (" + row.team + ")" : "")) + "</option>") +
+              playerOptions().replace('value="' + esc(value) + '"', 'value="' + esc(value) + '" selected') +
+            "</select></label>" +
+          CAP[kind].cols.map(function (c) {
+            return '<label class="afield hrow__num"><span class="afield__label">' + c[1] + "</span>" +
+              '<input data-h="' + c[0] + '" type="text" inputmode="' + (c[2] === "number" ? "numeric" : "decimal") + '" autocomplete="off" maxlength="6" value="' + esc(row[c[0]] == null ? "" : row[c[0]]) + '"></label>';
+          }).join("") +
+          '<div class="hrow__bar">' +
+            '<button type="button" class="text-button hrow__x" data-remove>' + ICON.x + "Remove</button>" +
+            '<button type="button" class="button button--small hrow__done" data-done>Done</button>' +
+          "</div>" +
+        "</div>" +
       "</li>"
     );
   }
@@ -492,12 +538,9 @@
     return (
       '<section class="aheroes aheroes--' + kind + '" data-kind="' + kind + '">' +
         '<div class="aheroes__head"><h3>' + cap.title + "</h3><span>" + cap.sub + "</span></div>" +
-        '<div class="ashot">' +
-          '<button type="button" class="button button--small ashot__button" data-shot>' + ICON.image + "Read from screenshot</button>" +
-          '<input type="file" accept="image/*" multiple hidden data-shot-file>' +
-          '<p class="ashot__msg" role="status">CricHeroes: Leaderboard, ' + cap.where + ". Choose one or more screenshots.</p>" +
-        "</div>" +
-        '<ol class="hrows">' + (rows.length ? rows : [{}]).map(function (r) { return heroRowHTML(kind, r); }).join("") + "</ol>" +
+        '<p class="aheroes__note" role="status" hidden></p>' +
+        '<ol class="hrows">' + rows.map(function (r) { return heroRowHTML(kind, r); }).join("") + "</ol>" +
+        '<p class="aheroes__empty"' + (rows.length ? " hidden" : "") + ">No players yet. Read the screenshots above, or add a player.</p>" +
         '<button type="button" class="text-button aheroes__add" data-add>' + ICON.plus + "Add a player</button>" +
         '<div class="acard__actions">' +
           '<button type="button" class="button button--primary" data-hsave disabled>Save ' + cap.title + "</button>" +
@@ -508,14 +551,34 @@
     );
   }
 
+  /* The big button at the top of Heroes: both caps from one go. */
+  function shotHTML() {
+    return (
+      '<div class="ashot">' +
+        '<button type="button" class="ashot__button" data-shot>' +
+          '<span class="ashot__icon">' + ICON.image + "</span>" +
+          '<span class="ashot__words"><strong>Read from screenshots</strong><span>Most runs and Most wickets, both at once</span></span>' +
+        "</button>" +
+        '<input type="file" accept="image/*" multiple hidden data-shot-file>' +
+        '<p class="ashot__msg" role="status">In CricHeroes, open the tournament\u2019s Leaderboard. Screenshot Batting, Most runs, and Bowling, Most wickets, then choose both here.</p>' +
+      "</div>"
+    );
+  }
+
   function readHeroes(section, kind) {
     var rows = [];
     var problem = "";
+    var bad = null;
+    function flag(text, li) {
+      if (problem) return;
+      problem = text;
+      bad = li;
+    }
     section.querySelectorAll(".hrow").forEach(function (li) {
       var who = li.querySelector('[data-h="who"]').value;
       if (!who) {
         var typed = Array.prototype.some.call(li.querySelectorAll("input"), function (f) { return f.value.trim() !== ""; });
-        if (typed) problem = problem || "Choose the player for each row with numbers, or remove the row.";
+        if (typed) flag("Choose the player for each row with numbers, or remove the row.", li);
         return;
       }
       var parts = who.split("|");
@@ -523,20 +586,24 @@
       CAP[kind].cols.forEach(function (c) {
         var raw = li.querySelector('[data-h="' + c[0] + '"]').value.trim();
         if (c[0] === "overs") {
-          if (raw && !/^\d{1,2}(\.[0-5])?$/.test(raw)) problem = "Write overs like 7.4 (the part after the point is balls, 0 to 5).";
+          if (raw && !/^\d{1,2}(\.[0-5])?$/.test(raw)) flag("Write overs like 7.4 (the part after the point is balls, 0 to 5).", li);
           row.overs = raw;
         } else {
-          if (raw && !/^\d{1,4}$/.test(raw)) problem = "Use whole numbers for " + c[1].toLowerCase() + ".";
+          if (raw && !/^\d{1,4}$/.test(raw)) flag("Use whole numbers for " + c[1].toLowerCase() + ".", li);
           row[c[0]] = raw === "" ? "" : Number(raw);
         }
       });
-      if (row[CAP[kind].main] === "" ) problem = problem || "Each player needs their " + (kind === "orange" ? "runs" : "wickets") + ".";
+      if (row[CAP[kind].main] === "") flag("Each player needs their " + (kind === "orange" ? "runs" : "wickets") + ".", li);
       rows.push(row);
     });
-    return { rows: rows, problem: problem };
+    return { rows: rows, problem: problem, bad: bad };
   }
 
   /* ------------------------------ mounting ------------------------------ */
+
+  /* Matches or Heroes (owner's request, Dec 2026: Heroes on its own tab, so
+     there's no scrolling past the matches). The address keeps it: #heroes. */
+  var tab = location.hash === "#heroes" ? "heroes" : "matches";
 
   function mount(root) {
     if (!expanded) {
@@ -554,8 +621,13 @@
         '<p class="admin-sync" id="admin-sync"><span class="admin-sync__dot" aria-hidden="true"></span><span class="admin-sync__text"></span></p>' +
         '<button type="button" class="button button--small admin-lock" id="admin-lock">' + ICON.lock + "Lock</button>" +
       "</div>" +
+      '<div class="atabs" role="tablist" aria-label="Admin">' +
+        [["matches", "Matches"], ["heroes", "Heroes"]].map(function (t) {
+          return '<button type="button" role="tab" class="atabs__tab" id="atab-' + t[0] + '" data-tab="' + t[0] + '" aria-controls="apanel-' + t[0] + '" aria-selected="' + (tab === t[0]) + '"' + (tab === t[0] ? "" : ' tabindex="-1"') + ">" + t[1] + "</button>";
+        }).join("") +
+      "</div>" +
+      '<div class="apanel" id="apanel-matches" role="tabpanel" aria-labelledby="atab-matches"' + (tab === "matches" ? "" : " hidden") + ">" +
       '<section class="admin-now" id="admin-now" aria-label="Now"></section>' +
-      '<div class="admin-head"><h2>Matches</h2></div>' +
       '<div class="chips admin-filter" role="group" aria-label="Show">' +
         [["all", "All"], ["live", "Live"], ["upcoming", "Upcoming"], ["past", "Past"]].map(function (f) {
           return '<button type="button" class="chip" data-filter="' + f[0] + '" aria-pressed="' + (filter === f[0]) + '">' + f[1] + '<span class="admin-filter__n"></span></button>';
@@ -563,8 +635,11 @@
       "</div>" +
       '<ol class="admin-list" id="admin-list">' + schedule().map(function (e, i) { return cardHTML(i); }).join("") + "</ol>" +
       '<p class="panel empty admin-none" id="admin-none" hidden>Nothing here right now.</p>' +
-      '<div class="admin-head"><h2>Heroes</h2></div>' +
+      "</div>" +
+      '<div class="apanel" id="apanel-heroes" role="tabpanel" aria-labelledby="atab-heroes"' + (tab === "heroes" ? "" : " hidden") + ">" +
+      shotHTML() +
       '<div class="admin-heroes">' + heroHTML("orange") + heroHTML("purple") + "</div>" +
+      "</div>" +
       '<details class="admin-help">' +
         "<summary>How saving works</summary>" +
         "<div>" +
@@ -717,10 +792,12 @@
         var section = root.querySelector('.aheroes[data-kind="' + kind + '"]');
         var resetH = section.querySelector("[data-hreset]");
         resetH.hidden = !Cup.live.savedHeroes(kind);
-        var busy = section.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+        var busy = !!section.querySelector(".hrow.is-open") ||
+          (section.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName));
         if (!heroDirty[kind] && !busy) {
           var rows = (Cup.data.caps || {})[kind] || [];
-          section.querySelector(".hrows").innerHTML = (rows.length ? rows : [{}]).map(function (r) { return heroRowHTML(kind, r); }).join("");
+          section.querySelector(".hrows").innerHTML = rows.map(function (r) { return heroRowHTML(kind, r); }).join("");
+          section.querySelector(".aheroes__empty").hidden = rows.length > 0;
         }
       });
     }
@@ -899,104 +976,111 @@
 
     /* ---- heroes ---- */
 
+    function capSection(kind) {
+      return root.querySelector('.aheroes[data-kind="' + kind + '"]');
+    }
+
+    function heroChanged(kind) {
+      heroDirty[kind] = true;
+      capSection(kind).querySelector("[data-hsave]").disabled = !canWrite();
+    }
+
+    function heroEmpty(section) {
+      section.querySelector(".aheroes__empty").hidden = !!section.querySelector(".hrow");
+    }
+
+    function repaintRow(li, kind) {
+      li.querySelector(".hrow__show").innerHTML = heroView(kind, heroFields(li, kind));
+    }
+
+    function openRow(li, open, kind) {
+      li.classList.toggle("is-open", open);
+      li.querySelector(".hrow__form").hidden = !open;
+      li.querySelector("[data-edit]").setAttribute("aria-expanded", String(open));
+      if (!open) repaintRow(li, kind);
+    }
+
+    /* Highest first, as the Heroes page shows them. */
+    function sortRows(section, kind) {
+      var box = section.querySelector(".hrows");
+      var main = CAP[kind].main;
+      Array.prototype.slice.call(box.children)
+        .map(function (li, i) { return { li: li, i: i, v: Number(li.querySelector('[data-h="' + main + '"]').value) || 0 }; })
+        .sort(function (a, b) { return b.v - a.v || a.i - b.i; })
+        .forEach(function (x) { box.appendChild(x.li); });
+    }
+
     root.querySelectorAll(".aheroes").forEach(function (section) {
       var kind = section.getAttribute("data-kind");
-      var save = section.querySelector("[data-hsave]");
-
-      function changed() {
-        heroDirty[kind] = true;
-        save.disabled = !canWrite();
-      }
 
       function edited(event) {
-        if (event.target.matches("[data-shot-file]")) return;
-        var flagged = event.target.closest(".hrow.is-check");
-        if (flagged && event.target.matches("select") && event.target.value) flagged.classList.remove("is-check");
-        changed();
+        var li = event.target.closest(".hrow");
+        if (!li) return;
+        if (event.target.matches("select") && event.target.value) li.classList.remove("is-check");
+        repaintRow(li, kind);
+        heroChanged(kind);
       }
 
       section.addEventListener("input", edited);
       section.addEventListener("change", edited);
 
-      /* Read from screenshot (js/shots.js): fills the rows; Save still saves. */
-      var shotFile = section.querySelector("[data-shot-file]");
-      var shotButton = section.querySelector("[data-shot]");
-      var shotMsg = section.querySelector(".ashot__msg");
-      function shotSay(text, bad) {
-        shotMsg.textContent = text;
-        shotMsg.classList.toggle("is-bad", !!bad);
-      }
-      shotFile.addEventListener("change", function () {
-        var files = shotFile.files;
-        if (!files || !files.length) return;
-        if (!Cup.shots) {
-          shotSay("The screenshot reader didn\u2019t load. Reload the page and try again.", true);
+      section.addEventListener("click", function (event) {
+        var edit = event.target.closest("[data-edit]");
+        if (edit) {
+          var row = edit.closest(".hrow");
+          var opening = !row.classList.contains("is-open");
+          section.querySelectorAll(".hrow.is-open").forEach(function (li) { if (li !== row) openRow(li, false, kind); });
+          openRow(row, opening, kind);
+          if (opening) {
+            var first = row.querySelector('[data-h="who"]').value ? row.querySelector("input") : row.querySelector("select");
+            first.focus();
+          }
           return;
         }
-        var many = files.length > 1;
-        shotButton.disabled = true;
-        Cup.shots.read(files, kind, function (text) { shotSay(text); }).then(function (result) {
-          var rowsBox = section.querySelector(".hrows");
-          rowsBox.innerHTML = result.rows.map(function (r) { return heroRowHTML(kind, r); }).join("");
-          result.rows.forEach(function (r, i) {
-            if (!r.player) rowsBox.children[i].classList.add("is-check");
-          });
-          changed();
-          var n = result.rows.length;
-          var text = "Filled " + n + (n === 1 ? " player" : " players") + " from the screenshot" + (many ? "s" : "") +
-            ". Check them, then tap Save " + CAP[kind].title + ".";
-          if (result.unknown.length) {
-            text += " Not found in a squad: " + result.unknown.join(", ") + ". Choose the player in the highlighted " +
-              (result.unknown.length === 1 ? "row" : "rows") + ", or remove " + (result.unknown.length === 1 ? "it" : "them") + ".";
-          }
-          if (result.unsure.length) text += " Check the team for " + result.unsure.join(", ") + ": that name is in more than one squad.";
-          shotSay(text, result.unknown.length > 0);
-          say(CAP[kind].title + " filled from the screenshot");
-        }, function (error) {
-          shotSay(error.message, true);
-        }).then(function () {
-          shotButton.disabled = false;
-          shotFile.value = "";
-        });
-      });
-
-      section.addEventListener("click", function (event) {
-        if (event.target.closest("[data-shot]")) {
-          shotFile.click();
+        var done = event.target.closest("[data-done]");
+        if (done) {
+          var li = done.closest(".hrow");
+          openRow(li, false, kind);
+          sortRows(section, kind);
+          li.querySelector("[data-edit]").focus();
           return;
         }
         if (event.target.closest("[data-add]")) {
           var rows = section.querySelector(".hrows");
-          if (rows.children.length >= 8) {
-            message(section, "Eight is plenty: the Heroes page shows the top five.", true);
+          if (rows.children.length >= 5) {
+            message(section, "Five is the most: the Heroes page shows the top five.", true);
             return;
           }
-          rows.insertAdjacentHTML("beforeend", heroRowHTML(kind, {}));
+          section.querySelectorAll(".hrow.is-open").forEach(function (open) { openRow(open, false, kind); });
+          rows.insertAdjacentHTML("beforeend", heroRowHTML(kind, {}, true));
+          rows.lastElementChild.classList.remove("is-check");
           rows.lastElementChild.querySelector("select").focus();
-          changed();
+          heroEmpty(section);
+          heroChanged(kind);
           return;
         }
         var remove = event.target.closest("[data-remove]");
         if (remove) {
-          var li = remove.closest(".hrow");
-          var rowsBox = section.querySelector(".hrows");
-          if (rowsBox.children.length === 1) {
-            li.querySelectorAll("select, input").forEach(function (f) { f.value = ""; });
-          } else {
-            li.remove();
-          }
-          changed();
+          remove.closest(".hrow").remove();
+          heroEmpty(section);
+          heroChanged(kind);
           return;
         }
         if (event.target.closest("[data-hsave]")) {
           var read = readHeroes(section, kind);
           if (read.problem) {
             message(section, read.problem, true);
+            if (read.bad) {
+              openRow(read.bad, true, kind);
+              read.bad.scrollIntoView({ block: "center" });
+            }
             return;
           }
           message(section, "Saving\u2026");
           Cup.live.saveHeroes(kind, read.rows).then(function () {
             heroDirty[kind] = false;
+            section.querySelectorAll(".hrow.is-open").forEach(function (open) { openRow(open, false, kind); });
+            section.querySelector(".aheroes__note").hidden = true;
             message(section, "Saved");
             say(CAP[kind].title + " saved");
             paintAll();
@@ -1007,11 +1091,97 @@
           if (!window.confirm("Reset the " + CAP[kind].title + " to the file? What was saved for it is removed.")) return;
           Cup.live.resetHeroes(kind).then(function () {
             heroDirty[kind] = false;
+            section.querySelectorAll(".hrow.is-open").forEach(function (open) { openRow(open, false, kind); });
+            section.querySelector(".aheroes__note").hidden = true;
             paintAll();
             say(CAP[kind].title + " reset");
           }, function (error) { message(section, error.message, true); });
         }
       });
+    });
+
+    /* Read from screenshots (js/shots.js): fills both lists; Save still saves. */
+    var shot = root.querySelector(".ashot");
+    var shotFile = shot.querySelector("[data-shot-file]");
+    var shotButton = shot.querySelector("[data-shot]");
+    var shotMsg = shot.querySelector(".ashot__msg");
+    function shotSay(text, bad) {
+      shotMsg.textContent = text;
+      shotMsg.classList.toggle("is-bad", !!bad);
+    }
+    shotButton.addEventListener("click", function () { shotFile.click(); });
+    shotFile.addEventListener("change", function () {
+      var files = shotFile.files;
+      if (!files || !files.length) return;
+      if (!Cup.shots) {
+        shotSay("The screenshot reader didn\u2019t load. Reload the page and try again.", true);
+        return;
+      }
+      shotButton.disabled = true;
+      shot.classList.add("is-busy");
+      Cup.shots.read(files, function (text) { shotSay(text); }).then(function (result) {
+        var told = [];
+        ["orange", "purple"].forEach(function (kind) {
+          var got = result[kind];
+          if (!got) return;
+          var section = capSection(kind);
+          var box = section.querySelector(".hrows");
+          var unknown = got.unknown.slice();
+          box.innerHTML = got.rows.map(function (r) {
+            return heroRowHTML(kind, has(r.player) ? r : Object.assign({ read: unknown.shift() }, r), !has(r.player));
+          }).join("");
+          heroEmpty(section);
+          heroChanged(kind);
+          var n = got.rows.length;
+          var note = n + (n === 1 ? " player" : " players") + " read. Tap the pencil to change one, then Save.";
+          if (n < 5) note += " Only " + n + "? If one was behind an ad, choose both screenshots again with that one scrolled a little further.";
+          if (got.unknown.length) note += " Not in any squad: " + got.unknown.join(", ") + ". Choose the player in the red " + (got.unknown.length === 1 ? "row" : "rows") + ", or remove " + (got.unknown.length === 1 ? "it" : "them") + ".";
+          if (got.unsure.length) note += " Check the team for " + got.unsure.join(", ") + ": that name is in more than one squad.";
+          var noteBox = section.querySelector(".aheroes__note");
+          noteBox.textContent = note;
+          noteBox.hidden = false;
+          noteBox.classList.toggle("is-bad", got.unknown.length > 0);
+          told.push(CAP[kind].title + ": " + n);
+        });
+        var missing = !result.orange ? "Most runs" : !result.purple ? "Most wickets" : "";
+        shotSay("Done. " + told.join(", ") + ". Check the lists below, then tap Save on each." +
+          (missing ? " There was no " + missing + " screenshot, so the " + (result.orange ? "Purple" : "Orange") + " Cap is as it was." : ""));
+        say("Read from the screenshot" + (files.length > 1 ? "s" : ""));
+        capSection(result.orange ? "orange" : "purple").scrollIntoView({ behavior: "smooth", block: "start" });
+      }, function (error) {
+        shotSay(error.message, true);
+      }).then(function () {
+        shotButton.disabled = false;
+        shot.classList.remove("is-busy");
+        shotFile.value = "";
+      });
+    });
+
+    /* ---- tabs ---- */
+
+    var tabs = root.querySelector(".atabs");
+    function showTab(name, focus) {
+      tab = name;
+      tabs.querySelectorAll("[data-tab]").forEach(function (b) {
+        var on = b.getAttribute("data-tab") === name;
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+        if (on && focus) b.focus();
+      });
+      root.querySelector("#apanel-matches").hidden = name !== "matches";
+      root.querySelector("#apanel-heroes").hidden = name !== "heroes";
+      try { history.replaceState(null, "", name === "heroes" ? "#heroes" : location.pathname + location.search); } catch (e) { /* fine */ }
+      window.scrollTo(0, 0); // the new tab from its start
+    }
+    tabs.addEventListener("click", function (event) {
+      var b = event.target.closest("[data-tab]");
+      if (b) showTab(b.getAttribute("data-tab"));
+    });
+    tabs.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      var next = event.key === "Home" ? "matches" : event.key === "End" ? "heroes" : tab === "matches" ? "heroes" : "matches";
+      showTab(next, true);
     });
 
     /* ---- filter and lock ---- */

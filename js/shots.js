@@ -20,8 +20,10 @@
      CricHeroes'. Purple: wickets, runs given = wickets x Avg, and overs from
      runs given / Eco, so the site's economy is CricHeroes'. Innings are
      left out ("Mat" on the site means matches).
-   - Several screenshots at once are read in turn and merged, for players
-     hidden behind an ad or further down the list.
+   - Several screenshots at once are read in turn: each goes to its cap
+     (Most runs to the Orange Cap, Most wickets to the Purple), and two of
+     the same list are merged, for a player hidden behind an ad. Each cap
+     keeps its top five, as the Heroes page shows.
    The admin checks the rows and saves as usual: nothing is saved here.
    ========================================================================== */
 (function () {
@@ -290,17 +292,17 @@
 
   /* ------------------------------ read ------------------------------ */
 
-  /* Read the screenshots for one cap. progress(text) hears how it's going.
-     Resolves { rows, unknown, unsure, found }:
-       rows    - for the editor, highest first, at most 8; a row with no
+  /* Read the screenshots, Most runs and Most wickets mixed in any order:
+     each goes to its own cap. progress(text) hears how it's going.
+     Resolves { orange, purple }, each null if no screenshot was for it, or
+       rows    - for the editor, highest first, the top five; a row with no
                  player is one whose name matched no squad
        unknown - the names read for those rows
        unsure  - names in more than one squad whose team couldn't be read */
-  function read(files, kind, progress) {
+  function read(files, progress) {
     files = Array.prototype.slice.call(files || []);
     var say = progress || function () {};
-    var cards = [];
-    var wrongKind = 0;
+    var cards = { orange: [], purple: [] };
     var index = 0;
     Cup.shots.lastText = []; // what was read, for checking by hand
 
@@ -317,12 +319,31 @@
       }).then(function (result) {
         report = null;
         Cup.shots.lastText.push(result.data.text);
-        parse(result.data.text, Cup.data.teams).forEach(function (card) {
-          if (card.kind === kind) cards.push(card);
-          else wrongKind++;
-        });
+        parse(result.data.text, Cup.data.teams).forEach(function (card) { cards[card.kind].push(card); });
         return next(w);
       });
+    }
+
+    function sum(kind) {
+      if (!cards[kind].length) return null;
+      var seen = {};
+      var list = [];
+      cards[kind].forEach(function (card) {
+        var key = card.player ? card.team + "|" + card.player : "?" + norm(card.raw);
+        if (seen[key]) return;
+        seen[key] = true;
+        list.push({ card: card, row: row(card) });
+      });
+      var main = kind === "orange" ? "runs" : "wickets";
+      list.sort(function (a, b) { return (Number(b.row[main]) || 0) - (Number(a.row[main]) || 0); });
+      // The Heroes page shows the top five. (A card with no name matched
+      // further down is usually one cut off by an ad.)
+      list = list.slice(0, 5);
+      return {
+        rows: list.map(function (x) { return x.row; }),
+        unknown: list.filter(function (x) { return !x.card.player; }).map(function (x) { return x.card.raw || "a name"; }),
+        unsure: list.filter(function (x) { return x.card.unsure; }).map(function (x) { return x.card.player; }),
+      };
     }
 
     say("Getting the reader ready\u2026");
@@ -331,33 +352,10 @@
     };
     return worker().then(next).then(function () {
       report = null;
-      if (!cards.length) {
-        throw new Error(wrongKind
-          ? (kind === "orange"
-            ? "That looks like the Most wickets list. Use it for the Purple Cap; the Orange Cap needs Batting, Most runs."
-            : "That looks like the Most runs list. Use it for the Orange Cap; the Purple Cap needs Bowling, Most wickets.")
-          : "No players found. Use a screenshot of the CricHeroes leaderboard (" +
-            (kind === "orange" ? "Batting, Most runs" : "Bowling, Most wickets") + "), not cropped.");
+      if (!cards.orange.length && !cards.purple.length) {
+        throw new Error("No players found. Use screenshots of the CricHeroes leaderboard (Batting, Most runs, or Bowling, Most wickets), not cropped.");
       }
-      var seen = {};
-      var list = [];
-      cards.forEach(function (card) {
-        var key = card.player ? card.team + "|" + card.player : "?" + norm(card.raw);
-        if (seen[key]) return;
-        seen[key] = true;
-        list.push({ card: card, row: row(card) });
-      });
-      var main = kind === "orange" ? "runs" : "wickets";
-      list.sort(function (a, b) { return (Number(b.row[main]) || 0) - (Number(a.row[main]) || 0); });
-      // A card with no name matched only counts in the top five: lower down
-      // it's usually one cut off by an ad, with the ad's words above it.
-      list = list.filter(function (x, i) { return x.card.player || i < 5; }).slice(0, 8);
-      return {
-        rows: list.map(function (x) { return x.row; }),
-        unknown: list.filter(function (x) { return !x.card.player; }).map(function (x) { return x.card.raw || "a name"; }),
-        unsure: list.filter(function (x) { return x.card.unsure; }).map(function (x) { return x.card.player; }),
-        found: list.length,
-      };
+      return { orange: sum("orange"), purple: sum("purple") };
     }, function (error) {
       report = null;
       throw error;
