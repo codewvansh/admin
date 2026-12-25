@@ -62,7 +62,12 @@ served by GitHub Pages).
    result, the CricHeroes link (and the final's two teams) save with
    **Save**. **Reset** takes the match back to what `data/tournament.js`
    says.
-4. **Heroes**: pick the leaders from the squads and save.
+4. **Heroes**: after each match, take screenshots of the tournament's
+   CricHeroes leaderboard (Leaderboard > Batting > Most runs, and Bowling >
+   Most wickets), tap **Read from screenshot** in the Orange Cap or Purple
+   Cap, and choose them (several at once is fine, for players hidden
+   behind an ad). The rows fill in; check them and tap **Save**. Or pick
+   the leaders from the squads and type the numbers yourself.
 5. The dot at the top turns green when it's connected and signed in.
 
 ## Files
@@ -71,8 +76,10 @@ served by GitHub Pages).
 | --- | --- |
 | `index.html` | The page: top bar, `<main>` (drawn by `js/admin.js`), "What visitors see", and the scripts, the site's first. |
 | `css/admin.css` | The admin parts only (PIN gate, Now, match cards, caps editor, preview). The site's own stylesheet loads first. |
-| `js/desk.js` | Signing in with the PIN, saving to Firestore, and the preview frame. Replaces the site's `Cup.live` with the calls the page uses. `SITE` (the site's path), `ADMIN_EMAIL` and `PAGE` are at the top. |
-| `js/admin.js` | The page itself: the PIN gate, Now, the match cards, Heroes, the help. |
+| `js/desk.js` | Signing in with the PIN, saving to Firestore, and the preview frame. Replaces the site's `Cup.live` with the calls the page uses. `SITE` (the site's address), `ADMIN_EMAIL` and `PAGE` are at the top. |
+| `js/admin.js` | The page itself: the PIN gate, Now, the match cards, Heroes (with **Read from screenshot**), the help. |
+| `js/shots.js` | **Read from screenshot** (owner's request, Dec 2026): reads CricHeroes leaderboard screenshots on the phone with Tesseract (nothing is sent anywhere), matches the names to the squads (a letter or two read wrong still finds the player; the team line settles a name in more than one squad) and gives back rows for the editor. Orange: runs, and balls from runs and SR. Purple: wickets, runs given (wickets x Avg) and overs (runs / Eco), so the site's strike rate and economy are CricHeroes'. A name in no squad comes back highlighted for the admin to pick. Nothing is saved until **Save**. `Cup.shots.lastText` holds what was read, for checking in the browser console. |
+| `vendor/tesseract/` | Tesseract (text recognition) for `js/shots.js`, kept here so match day doesn't depend on another server: about 7 MB is fetched the first time the button is used, then cached. See its README. |
 | `js/main.js` | Starts it, redraws if the schedule's shape changes, and runs the preview sheet. |
 | `.nojekyll` | Tells GitHub Pages to serve the files as they are. |
 

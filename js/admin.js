@@ -45,6 +45,7 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"></path></svg>',
     x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>',
     plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>',
+    image: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="m20.5 16-4.5-4.5L7 19.5"></path></svg>',
   };
 
   /* ------------------------------ the PIN ------------------------------ */
@@ -440,19 +441,25 @@
   /* ------------------------------ heroes editor ------------------------------ */
 
   var CAP = {
-    orange: { title: "Orange Cap", sub: "Most runs", main: "runs", cols: [["runs", "Runs", "number"], ["balls", "Balls", "number"], ["matches", "Mat", "number"]] },
-    purple: { title: "Purple Cap", sub: "Most wickets", main: "wickets", cols: [["wickets", "Wkts", "number"], ["overs", "Overs", "text"], ["runs", "Runs", "number"], ["matches", "Mat", "number"]] },
+    orange: { title: "Orange Cap", sub: "Most runs", where: "Batting, Most runs", main: "runs", cols: [["runs", "Runs", "number"], ["balls", "Balls", "number"], ["matches", "Mat", "number"]] },
+    purple: { title: "Purple Cap", sub: "Most wickets", where: "Bowling, Most wickets", main: "wickets", cols: [["wickets", "Wkts", "number"], ["overs", "Overs", "text"], ["runs", "Runs", "number"], ["matches", "Mat", "number"]] },
   };
 
   var playerOptionsCache = "";
   function playerOptions() {
     if (playerOptionsCache) return playerOptionsCache;
+    // A name in more than one squad shows its team, so the right one is clear.
+    var count = {};
+    (Cup.data.teams || []).forEach(function (team) {
+      Cup.players(team).forEach(function (p) { count[p.name] = (count[p.name] || 0) + 1; });
+    });
     playerOptionsCache =
       '<option value="">Choose a player</option>' +
       (Cup.data.teams || []).map(function (team) {
         return '<optgroup label="' + esc(team.teamName) + '">' +
           Cup.players(team).map(function (p) {
-            return '<option value="' + esc(team.teamName + "|" + p.name) + '">' + esc(p.name) + "</option>";
+            var label = count[p.name] > 1 ? p.name + " (" + team.teamName + ")" : p.name;
+            return '<option value="' + esc(team.teamName + "|" + p.name) + '">' + esc(label) + "</option>";
           }).join("") +
         "</optgroup>";
       }).join("");
@@ -485,6 +492,11 @@
     return (
       '<section class="aheroes aheroes--' + kind + '" data-kind="' + kind + '">' +
         '<div class="aheroes__head"><h3>' + cap.title + "</h3><span>" + cap.sub + "</span></div>" +
+        '<div class="ashot">' +
+          '<button type="button" class="button button--small ashot__button" data-shot>' + ICON.image + "Read from screenshot</button>" +
+          '<input type="file" accept="image/*" multiple hidden data-shot-file>' +
+          '<p class="ashot__msg" role="status">CricHeroes: Leaderboard, ' + cap.where + ". Choose one or more screenshots.</p>" +
+        "</div>" +
         '<ol class="hrows">' + (rows.length ? rows : [{}]).map(function (r) { return heroRowHTML(kind, r); }).join("") + "</ol>" +
         '<button type="button" class="text-button aheroes__add" data-add>' + ICON.plus + "Add a player</button>" +
         '<div class="acard__actions">' +
@@ -501,7 +513,11 @@
     var problem = "";
     section.querySelectorAll(".hrow").forEach(function (li) {
       var who = li.querySelector('[data-h="who"]').value;
-      if (!who) return;
+      if (!who) {
+        var typed = Array.prototype.some.call(li.querySelectorAll("input"), function (f) { return f.value.trim() !== ""; });
+        if (typed) problem = problem || "Choose the player for each row with numbers, or remove the row.";
+        return;
+      }
       var parts = who.split("|");
       var row = { team: parts[0], player: parts.slice(1).join("|") };
       CAP[kind].cols.forEach(function (c) {
@@ -892,9 +908,63 @@
         save.disabled = !canWrite();
       }
 
-      section.addEventListener("input", changed);
-      section.addEventListener("change", changed);
+      function edited(event) {
+        if (event.target.matches("[data-shot-file]")) return;
+        var flagged = event.target.closest(".hrow.is-check");
+        if (flagged && event.target.matches("select") && event.target.value) flagged.classList.remove("is-check");
+        changed();
+      }
+
+      section.addEventListener("input", edited);
+      section.addEventListener("change", edited);
+
+      /* Read from screenshot (js/shots.js): fills the rows; Save still saves. */
+      var shotFile = section.querySelector("[data-shot-file]");
+      var shotButton = section.querySelector("[data-shot]");
+      var shotMsg = section.querySelector(".ashot__msg");
+      function shotSay(text, bad) {
+        shotMsg.textContent = text;
+        shotMsg.classList.toggle("is-bad", !!bad);
+      }
+      shotFile.addEventListener("change", function () {
+        var files = shotFile.files;
+        if (!files || !files.length) return;
+        if (!Cup.shots) {
+          shotSay("The screenshot reader didn\u2019t load. Reload the page and try again.", true);
+          return;
+        }
+        var many = files.length > 1;
+        shotButton.disabled = true;
+        Cup.shots.read(files, kind, function (text) { shotSay(text); }).then(function (result) {
+          var rowsBox = section.querySelector(".hrows");
+          rowsBox.innerHTML = result.rows.map(function (r) { return heroRowHTML(kind, r); }).join("");
+          result.rows.forEach(function (r, i) {
+            if (!r.player) rowsBox.children[i].classList.add("is-check");
+          });
+          changed();
+          var n = result.rows.length;
+          var text = "Filled " + n + (n === 1 ? " player" : " players") + " from the screenshot" + (many ? "s" : "") +
+            ". Check them, then tap Save " + CAP[kind].title + ".";
+          if (result.unknown.length) {
+            text += " Not found in a squad: " + result.unknown.join(", ") + ". Choose the player in the highlighted " +
+              (result.unknown.length === 1 ? "row" : "rows") + ", or remove " + (result.unknown.length === 1 ? "it" : "them") + ".";
+          }
+          if (result.unsure.length) text += " Check the team for " + result.unsure.join(", ") + ": that name is in more than one squad.";
+          shotSay(text, result.unknown.length > 0);
+          say(CAP[kind].title + " filled from the screenshot");
+        }, function (error) {
+          shotSay(error.message, true);
+        }).then(function () {
+          shotButton.disabled = false;
+          shotFile.value = "";
+        });
+      });
+
       section.addEventListener("click", function (event) {
+        if (event.target.closest("[data-shot]")) {
+          shotFile.click();
+          return;
+        }
         if (event.target.closest("[data-add]")) {
           var rows = section.querySelector(".hrows");
           if (rows.children.length >= 8) {
