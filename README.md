@@ -63,7 +63,12 @@ served by GitHub Pages).
 3. Tap a match card to open it. The status buttons save at once. Scores, the
    result, the CricHeroes link (and the final's two teams) save with
    **Save**. **Reset** takes the match back to what `data/tournament.js`
-   says.
+   says. For the CricHeroes link, open the match in the CricHeroes app,
+   tap Share and copy, then tap **Paste** (or paste into the box): the
+   whole share message is fine ("View Full Scorecard: https://chshare.link/
+   ..."), only the link is kept, and a paste replaces what was in the box.
+   Share links are fine: the site opens them in the CricHeroes app on
+   Android too (the public site's `js/core.js`, `Cup.appLink`).
 4. **Heroes** tab: after each match, take screenshots of the tournament's
    CricHeroes leaderboard (Leaderboard > Batting > Most runs, and Bowling >
    Most wickets). Tap **Read from screenshots** at the top and choose both;

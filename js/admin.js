@@ -285,6 +285,17 @@
     return out;
   }
 
+  /* The link out of whatever was pasted (owner's request, Dec 2026): the
+     CricHeroes app's Share gives a message such as "View Full Scorecard:
+     https://chshare.link/scorecard/lMG0P0", and only the address is kept.
+     With more than one, the last: pasted after an old link, it's the new. */
+  function cleanLink(text) {
+    var raw = String(text == null ? "" : text).trim();
+    var all = raw.match(/https?:\/\/[^\s<>"']+/gi);
+    if (!all) return raw;
+    return all[all.length - 1].replace(/[).,;:!?\]]+$/, "").replace(/^http:\/\//i, "https://");
+  }
+
   function canWrite() {
     var info = Cup.live.info();
     return Cup.live.ready() && info.canSave !== false;
@@ -383,9 +394,12 @@
           '<button type="button" class="chip" data-quick="tie">Tied</button>' +
           '<button type="button" class="chip" data-quick="nr">No result</button>' +
         "</div>" +
-        '<label class="afield afields__wide"><span class="afield__label">CricHeroes link</span>' +
-          '<input data-f="cricheroes" type="url" inputmode="url" autocomplete="off" placeholder="https://cricheroes.com/scorecard/\u2026" maxlength="400">' +
-          '<small class="afield__hint" data-hint></small></label>' +
+        '<div class="afield afields__wide"><label class="afield__label" for="' + id + '-ch">CricHeroes link</label>' +
+          '<div class="alink">' +
+            '<input id="' + id + '-ch" data-f="cricheroes" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the CricHeroes share link" maxlength="400">' +
+            '<button type="button" class="button button--small alink__paste" data-paste>Paste</button>' +
+          "</div>" +
+          '<small class="afield__hint" data-hint></small></div>' +
       "</div>";
 
     return (
@@ -752,11 +766,11 @@
       var box = el.querySelector("[data-hint]");
       if (!input || !box) return;
       var v = input.value.trim();
-      box.textContent = !v ? "Leave empty to link to the tournament\u2019s matches on CricHeroes."
-        : /chshare\.link/i.test(v) ? "Short share links open the app store on phones. Open it on a computer and copy the full cricheroes.com address."
+      box.textContent = !v ? "In CricHeroes, open the match, tap Share and copy, then tap Paste. Empty links to the tournament\u2019s matches."
         : !Cup.link(v) ? "Needs a full address starting with https://"
+        : /^https:\/\/chshare\.link\//i.test(v) ? "CricHeroes share link: good."
         : "";
-      box.classList.toggle("is-bad", !!v && (!Cup.link(v) || /chshare\.link/i.test(v)));
+      box.classList.toggle("is-bad", !!v && !Cup.link(v));
     }
 
     function paintAll() {
@@ -876,10 +890,33 @@
         return;
       }
 
+      if (event.target.closest("[data-paste]")) {
+        var field = el.querySelector('[data-f="cricheroes"]');
+        var box = el.querySelector("[data-hint]");
+        var manual = function () {
+          field.focus();
+          box.textContent = "Long-press the box and tap Paste.";
+          box.classList.remove("is-bad");
+        };
+        if (!navigator.clipboard || !navigator.clipboard.readText) { manual(); return; }
+        navigator.clipboard.readText().then(function (text) {
+          var got = cleanLink(text);
+          if (!/https?:\/\//i.test(text || "")) {
+            box.textContent = "No link was copied. In CricHeroes, open the match, tap Share, and copy the link.";
+            box.classList.add("is-bad");
+            return;
+          }
+          field.value = got;
+          markDirty(index, el);
+        }, manual);
+        return;
+      }
+
       if (event.target.closest("[data-save]")) {
         var wanted = current(index);
         el.querySelectorAll("[data-f]").forEach(function (input) { wanted[input.getAttribute("data-f")] = input.value; });
-        var link = String(wanted.cricheroes || "").trim();
+        var link = cleanLink(wanted.cricheroes);
+        wanted.cricheroes = link;
         if (link && !Cup.link(link)) {
           message(el, "The CricHeroes link needs to start with https://", true);
           return;
@@ -915,9 +952,24 @@
       hint(el);
     }
 
+    /* A paste into the CricHeroes box replaces what was there with the link. */
+    list.addEventListener("paste", function (event) {
+      var el = event.target.closest(".acard");
+      if (!el || !event.target.matches('[data-f="cricheroes"]') || !event.clipboardData) return;
+      var text = event.clipboardData.getData("text");
+      if (!/https?:\/\//i.test(text)) return;
+      event.preventDefault();
+      event.target.value = cleanLink(text);
+      markDirty(Number(el.getAttribute("data-i")), el);
+    });
+
     list.addEventListener("input", function (event) {
       var el = event.target.closest(".acard");
-      if (el && event.target.matches("[data-f]")) markDirty(Number(el.getAttribute("data-i")), el);
+      if (!el || !event.target.matches("[data-f]")) return;
+      if (event.target.matches('[data-f="cricheroes"]') && /\s|^[^h]/i.test(event.target.value.trim()) && /https?:\/\//i.test(event.target.value)) {
+        event.target.value = cleanLink(event.target.value);
+      }
+      markDirty(Number(el.getAttribute("data-i")), el);
     });
     list.addEventListener("change", function (event) {
       var el = event.target.closest(".acard");
