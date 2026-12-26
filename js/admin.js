@@ -828,6 +828,25 @@
       });
     }
 
+    /* A side that won by wickets chased, usually in fewer than the full
+       overs, so its overs are needed for the run rate (owner's request, Dec
+       2026: the table must stay right without being typed in by hand). */
+    function chaseWithoutOvers(index, el) {
+      var result = (el.querySelector('[data-f="result"]') || {}).value || "";
+      if (!/won by\s+\d+\s*wick/i.test(result)) return null;
+      var said = result.trim().toLowerCase();
+      var found = null;
+      picked(index, el).forEach(function (team, n) {
+        if (!found && team && said.indexOf(String(team).toLowerCase()) === 0) found = { team: team, n: n + 1 };
+      });
+      if (!found) return null;
+      var runs = el.querySelector('[data-s="runs' + found.n + '"]');
+      var box = el.querySelector('[data-s="overs' + found.n + '"]');
+      if (!runs || !box || !runs.value.trim() || box.value.trim()) return null;
+      if (/all\s*out|\/\s*10\b/i.test(runs.value)) return null;
+      return { team: found.team, box: box };
+    }
+
     function hint(el) {
       var input = el.querySelector('[data-f="cricheroes"]');
       var box = el.querySelector("[data-hint]");
@@ -998,6 +1017,13 @@
         });
         if (badOvers) {
           message(el, badOvers, true);
+          return;
+        }
+        var chase = chaseWithoutOvers(index, el);
+        if (chase) {
+          chase.box.classList.add("is-bad");
+          chase.box.focus();
+          message(el, "Add the overs " + chase.team + " took to win the chase (like 6.2): the Standings\u2019 run rate needs them.", true);
           return;
         }
         var wanted = current(index);

@@ -65,7 +65,9 @@ served by GitHub Pages).
    the overs whenever a side batted less than the full overs without being
    all out, above all a chase won early: the Standings' net run rate uses
    them. Empty overs count as the full overs, and so does all out, as
-   CricHeroes does. They save together as "63/1 (6.2)". Scores, the
+   CricHeroes does. They save together as "63/1 (6.2)". When the result
+   says a side won by wickets, Save asks for that side's overs, so the
+   Standings stay right without anyone typing the table in. Scores, the
    result, the CricHeroes link (and the final's two teams) save with
    **Save**. **Reset** takes the match back to what `data/tournament.js`
    says. For the CricHeroes link, open the match in the CricHeroes app,
