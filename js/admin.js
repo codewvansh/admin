@@ -285,6 +285,55 @@
     return out;
   }
 
+  /* ------------------------------ scores and overs ------------------------------
+     Each side's score has its own Overs box (owner's request, Dec 2026: a
+     chase won early was counted as the full overs, so the net run rate was
+     off). They're saved together as the site reads them, "63/1 (6.2)",
+     which the Standings page already uses for the run rate. */
+
+  function quotaOvers() {
+    var n = Number((Cup.data.tournament || {}).oversPerSide);
+    return isFinite(n) && n > 0 ? n : 10;
+  }
+
+  function scoreField(n, team, id) {
+    return (
+      '<div class="afield ascore">' +
+        '<span class="afield__label" data-name="' + n + '" id="' + id + "-t" + n + '">' + esc(team) + "</span>" +
+        '<input type="hidden" data-f="score' + n + '">' +
+        '<div class="ascore__row">' +
+          '<input data-s="runs' + n + '" type="text" inputmode="text" autocomplete="off" placeholder="Runs/wkts" maxlength="30" aria-labelledby="' + id + "-t" + n + '" aria-describedby="' + id + "-r" + n + '">' +
+          '<span class="visually-hidden" id="' + id + "-r" + n + '">runs and wickets</span>' +
+          '<input data-s="overs' + n + '" type="text" inputmode="decimal" autocomplete="off" placeholder="' + quotaOvers() + '" maxlength="4" aria-label="Overs">' +
+          '<span class="ascore__ov" aria-hidden="true">ov</span>' +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  /* "101 all out (9.4)" -> { runs: "101 all out", overs: "9.4" } */
+  function splitScore(text) {
+    var s = String(text == null ? "" : text);
+    var m = s.match(/\(\s*(\d+(?:\.\d)?)\s*(?:ov|overs?)?\s*\)/i);
+    return { runs: (m ? s.replace(m[0], "") : s).replace(/\s+/g, " ").trim(), overs: m ? m[1] : "" };
+  }
+
+  function joinScore(runs, overs) {
+    runs = String(runs || "").trim();
+    overs = String(overs || "").trim();
+    return runs ? runs + (overs ? " (" + overs + ")" : "") : "";
+  }
+
+  /* What's wrong with an overs box, or "". */
+  function oversProblem(text) {
+    var v = String(text || "").trim();
+    if (!v) return "";
+    if (!/^\d{1,2}(\.[0-5])?$/.test(v)) return "Write overs like 6.2: the part after the point is balls, 0 to 5.";
+    var parts = v.split(".");
+    if (Number(parts[0]) * 6 + Number(parts[1] || 0) > quotaOvers() * 6) return "Overs can\u2019t be more than " + quotaOvers() + ".";
+    return "";
+  }
+
   /* The link out of whatever was pasted (owner's request, Dec 2026): the
      CricHeroes app's Share gives a message such as "View Full Scorecard:
      https://chshare.link/scorecard/lMG0P0", and only the address is kept.
@@ -381,11 +430,9 @@
 
     var fields = event ? "" :
       '<div class="afields">' +
-        '<label class="afield"><span class="afield__label" data-name="1">' + esc(entry.team1) + "</span>" +
-          '<input data-f="score1" type="text" autocomplete="off" placeholder="98/4 (10)" maxlength="40"></label>' +
-        '<label class="afield"><span class="afield__label" data-name="2">' + esc(entry.team2) + "</span>" +
-          '<input data-f="score2" type="text" autocomplete="off" placeholder="86/7 (10)" maxlength="40"></label>' +
-        '<p class="afield__hint afields__wide">Runs/wickets (overs). Bowled out: 64/10 (9.1).</p>' +
+        scoreField(1, entry.team1, id) +
+        scoreField(2, entry.team2, id) +
+        '<p class="afield__hint afields__wide">Runs/wickets, then overs (6.2 is 6 overs and 2 balls). Empty overs count as the full ' + quotaOvers() + ", and so does all out, as CricHeroes does.</p>" +
         '<label class="afield afields__wide"><span class="afield__label">Result</span>' +
           '<input data-f="result" type="text" autocomplete="off" placeholder="' + esc(entry.team1) + ' won by 12 runs" maxlength="140"></label>' +
         '<div class="aquick afields__wide" role="group" aria-label="Fill in the result">' +
@@ -733,6 +780,7 @@
         el.querySelectorAll("[data-f]").forEach(function (input) {
           input.value = entry[input.getAttribute("data-f")] == null ? "" : entry[input.getAttribute("data-f")];
         });
+        splitScores(el);
         hint(el);
       }
       names(index, el);
@@ -758,6 +806,25 @@
       teams.forEach(function (team, n) {
         if (labels[n]) labels[n].textContent = team;
         if (quick[n]) quick[n].textContent = team + " won";
+      });
+    }
+
+    /* The score boxes from the saved scores, and back. */
+    function splitScores(el) {
+      [1, 2].forEach(function (n) {
+        var whole = el.querySelector('[data-f="score' + n + '"]');
+        if (!whole) return;
+        var parts = splitScore(whole.value);
+        el.querySelector('[data-s="runs' + n + '"]').value = parts.runs;
+        el.querySelector('[data-s="overs' + n + '"]').value = parts.overs;
+      });
+    }
+
+    function joinScores(el) {
+      [1, 2].forEach(function (n) {
+        var whole = el.querySelector('[data-f="score' + n + '"]');
+        if (!whole) return;
+        whole.value = joinScore(el.querySelector('[data-s="runs' + n + '"]').value, el.querySelector('[data-s="overs' + n + '"]').value);
       });
     }
 
@@ -913,6 +980,26 @@
       }
 
       if (event.target.closest("[data-save]")) {
+        joinScores(el);
+        var badOvers = "";
+        el.querySelectorAll('[data-s^="overs"]').forEach(function (box) {
+          var problem = oversProblem(box.value);
+          if (problem && !badOvers) { badOvers = problem; box.focus(); }
+          box.classList.toggle("is-bad", !!problem);
+        });
+        if (badOvers) {
+          message(el, badOvers, true);
+          return;
+        }
+        el.querySelectorAll('[data-s^="runs"]').forEach(function (box) {
+          var n = box.getAttribute("data-s").slice(-1);
+          var ov = el.querySelector('[data-s="overs' + n + '"]');
+          if (!box.value.trim() && ov.value.trim() && !badOvers) badOvers = "Add the runs for the overs you typed.";
+        });
+        if (badOvers) {
+          message(el, badOvers, true);
+          return;
+        }
         var wanted = current(index);
         el.querySelectorAll("[data-f]").forEach(function (input) { wanted[input.getAttribute("data-f")] = input.value; });
         var link = cleanLink(wanted.cricheroes);
@@ -965,6 +1052,14 @@
 
     list.addEventListener("input", function (event) {
       var el = event.target.closest(".acard");
+      if (el && event.target.matches("[data-s]")) {
+        joinScores(el);
+        event.target.classList.toggle("is-bad", /^overs/.test(event.target.getAttribute("data-s")) && !!oversProblem(event.target.value));
+        var msg = el.querySelector(".acard__msg");
+        if (msg && msg.classList.contains("is-bad") && !el.querySelector("[data-s].is-bad")) message(el, "", false);
+        markDirty(Number(el.getAttribute("data-i")), el);
+        return;
+      }
       if (!el || !event.target.matches("[data-f]")) return;
       if (event.target.matches('[data-f="cricheroes"]') && /\s|^[^h]/i.test(event.target.value.trim()) && /https?:\/\//i.test(event.target.value)) {
         event.target.value = cleanLink(event.target.value);
