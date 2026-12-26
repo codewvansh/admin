@@ -60,7 +60,12 @@ served by GitHub Pages).
    **Now**, on Matches, shows the match being played and the next one. Its button ends
    the live match (Past) and starts the next (Live). **Undo** shows for a
    few seconds after.
-3. Tap a match card to open it. The status buttons save at once. Scores, the
+3. Tap a match card to open it. The status buttons save at once. Each
+   side's score has two boxes: runs/wickets (63/1) and overs (6.2). Fill in
+   the overs whenever a side batted less than the full overs without being
+   all out, above all a chase won early: the Standings' net run rate uses
+   them. Empty overs count as the full overs, and so does all out, as
+   CricHeroes does. They save together as "63/1 (6.2)". Scores, the
    result, the CricHeroes link (and the final's two teams) save with
    **Save**. **Reset** takes the match back to what `data/tournament.js`
    says. For the CricHeroes link, open the match in the CricHeroes app,
